@@ -1,0 +1,16 @@
+# Ensure cross-platform line-ending consistency (Windows, Linux, macOS)
+* text=auto eol=lf
+
+# Shell scripts must strictly retain LF so Linux and macOS never hit CRLF errors
+*.sh text eol=lf
+
+# PowerShell scripts remain clean ASCII + LF (compatible with PS 5.1 and PS 7+)
+*.ps1 text eol=lf
+
+# Documentation and config files
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+LICENSE text eol=lf
+NOTICE text eol=lf

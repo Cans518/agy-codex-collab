@@ -1,0 +1,13 @@
+# Temporary prompt, audit, and scratch artifacts
+scratch/
+*.tmp
+*.log
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor directories
+.vscode/
+.idea/
