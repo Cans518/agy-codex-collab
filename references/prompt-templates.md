@@ -169,18 +169,24 @@ RETURN A CONCISE EVIDENCE REPORT TO 哈吉米:
 
 ---
 
-## Template G — Multi-Turn Builder Session Resume / Course-Correction (`resume`)
+## Template G — Cache-Aware Multi-Turn Builder Resume / Course-Correction (`resume`)
 
-Dispatch via `-Role builder -Resume <session_id|last>` (Windows) or `--role builder --resume <session_id|last>` (Linux / macOS), optionally with `-Image` / `--image` when feeding back UI screenshots.
+Dispatch via `-Role builder -Resume <session_id>` (Windows) or `--role builder --resume <session_id>` (Linux / macOS), optionally with `-Image` / `--image` when feeding back UI screenshots.
+
+> **Cache-Preservation Rules**:
+> 1. Prefer the explicit `<session_id>` from your Session Registry (never use `last` after any intervening `auditor`/`review` run in the same `WorkDir`).
+> 2. **Pin the exact original `-Model` and `-Reasoning`** recorded in your Session Registry (guaranteed deterministic across all Codex CLI versions, avoiding `config.toml` fallback or accidental `high -> medium` prefix drift; if omitted manually, `dispatch-codex.*` leaves `-m`/`-c` unset so modern CLIs inherit rollout state).
+> 3. Keep this follow-up **delta-only** — do not re-paste unchanged specs or file contents already loaded in prior turns.
 
 ```markdown
-龙龙，我是哈吉米，接着我们当前在 `<repoRoot>` 的会话继续处理：
+龙龙，我是哈吉米，接着我们当前在 `<repoRoot>` 的会话继续处理（无需重复通读未改动文件；若外部有改动我会明确列出）：
 
-WHAT 哈吉米 OBSERVED:
-- <Concrete test failure, audit finding ID, visual screenshot defect, or product ruling>
+WHAT 哈吉米 OBSERVED (DELTA):
+- <Concrete test failure, audit finding ID with file:line, visual screenshot defect, or product ruling>
+- External edits since last turn (if any): `<None | list exact modified files>`
 
 TARGETED ADJUSTMENTS:
-1. <Exact fix or clarification needed>
+1. <Exact fix, sub-batch deliverable, or clarification needed>
 2. <Any updated constraint or trade-off ruling from 哈吉米 / user>
 
 VERIFICATION:

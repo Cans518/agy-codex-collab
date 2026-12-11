@@ -23,8 +23,8 @@ Common options:
   --prompt <file>                UTF-8 prompt file piped via stdin
   --output <file>                Write final agent message to an external path
   --output-schema <file>         JSON Schema file constraining final output (exec & resume modes only)
-  --model <name>                 Model override (defaults: builder=gpt-6.2-sol, auditor=gpt-6.2-astra; 'default' omits -m)
-  --reasoning <level>            medium|high|xhigh|max (env: AGY_CODEX_REASONING, default: high)
+  --model <name>                 Model override (exec/review defaults: builder=gpt-6.2-sol, auditor=gpt-6.2-astra; resume inherits original session model unless explicitly set; 'default' omits -m)
+  --reasoning <level>            medium|high|xhigh|max (exec/review default: high via AGY_CODEX_REASONING; resume inherits original session reasoning unless explicitly set)
   --sandbox <mode>               read-only|workspace-write|danger-full-access (env: AGY_CODEX_BUILDER_SANDBOX)
   --profile <name>               Codex config profile (new exec mode only)
   --worktree                     Run in a new managed Git worktree (new builder runs only)
@@ -226,9 +226,16 @@ if [[ "${#IMAGES[@]}" -gt 0 ]]; then
   done
 fi
 
-# Resolve model: explicit flag -> role env -> global env -> built-in pool (gpt-6.2-sol / gpt-6.2-astra)
-# Pass 'default' explicitly to omit -m and use ~/.codex/config.toml.
-if [[ -z "$MODEL" ]]; then
+# Resolve model:
+# - In resume mode: omit -m by default so codex exec resume inherits the original session's model
+#   and preserves prompt cache affinity; only forward -m when --model is explicitly specified.
+# - In exec/review modes: explicit flag -> role env -> global env -> built-in pool (gpt-6.2-sol / gpt-6.2-astra)
+#   Pass 'default' explicitly to omit -m and use ~/.codex/config.toml.
+INHERIT_MODEL=0
+if [[ "$MODE" == "resume" && -z "$MODEL" ]]; then
+  INHERIT_MODEL=1
+  MODEL="inherit"
+elif [[ -z "$MODEL" ]]; then
   if [[ "$ROLE" == "auditor" && -n "${AGY_CODEX_AUDITOR_MODEL:-}" ]]; then
     MODEL="$AGY_CODEX_AUDITOR_MODEL"
   elif [[ "$ROLE" == "builder" && -n "${AGY_CODEX_BUILDER_MODEL:-}" ]]; then
@@ -243,18 +250,25 @@ if [[ -z "$MODEL" ]]; then
 fi
 
 # Resolve and validate reasoning effort strictly (case-sensitive floor=medium, ceiling=max)
-if [[ -z "$REASONING" ]]; then
-  if [[ -n "${AGY_CODEX_REASONING:-}" ]]; then
-    REASONING="$AGY_CODEX_REASONING"
-  else
-    REASONING="high"
+# In resume mode, omit -c model_reasoning_effort=... by default to inherit the session's baseline
+# and prevent unnecessary prompt cache invalidation unless --reasoning is explicitly passed.
+INHERIT_REASONING=0
+if [[ "$MODE" == "resume" && -z "$REASONING" ]]; then
+  INHERIT_REASONING=1
+  REASONING="inherit"
+else
+  if [[ -z "$REASONING" ]]; then
+    if [[ -n "${AGY_CODEX_REASONING:-}" ]]; then
+      REASONING="$AGY_CODEX_REASONING"
+    else
+      REASONING="high"
+    fi
   fi
+  case "$REASONING" in
+    medium|high|xhigh|max) ;;
+    *) die "Invalid reasoning effort: '$REASONING' (expected one of: medium, high, xhigh, max)." ;;
+  esac
 fi
-
-case "$REASONING" in
-  medium|high|xhigh|max) ;;
-  *) die "Invalid reasoning effort: '$REASONING' (expected one of: medium, high, xhigh, max)." ;;
-esac
 
 # Resolve sandbox for new exec runs
 RESOLVED_SANDBOX=""
@@ -298,11 +312,13 @@ elif [[ "$MODE" == "review" ]]; then
   ARGS+=(review)
 fi
 
-if [[ -n "$MODEL" && "$MODEL" != "default" ]]; then
+if [[ "$INHERIT_MODEL" -eq 0 && -n "$MODEL" && "$MODEL" != "default" ]]; then
   ARGS+=(-m "$MODEL")
 fi
 
-ARGS+=(-c "model_reasoning_effort=$REASONING")
+if [[ "$INHERIT_REASONING" -eq 0 && -n "$REASONING" ]]; then
+  ARGS+=(-c "model_reasoning_effort=$REASONING")
+fi
 
 if [[ "$MODE" == "exec" ]]; then
   ARGS+=(-s "$RESOLVED_SANDBOX")

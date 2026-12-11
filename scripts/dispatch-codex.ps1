@@ -13,7 +13,7 @@ pwsh -NoProfile -File dispatch-codex.ps1 -Role builder -Reasoning high -PromptFi
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File dispatch-codex.ps1 -Role auditor -Reasoning xhigh -PromptFile "$env:TEMP\agy-scratch\audit.txt" -WorkDir D:\path\to\repo -OutputFile "$env:TEMP\agy-scratch\audit.md"
 
 .EXAMPLE
-pwsh -NoProfile -File dispatch-codex.ps1 -Role builder -Resume last -Reasoning medium -PromptFile "$env:TEMP\agy-scratch\followup.txt" -WorkDir D:\path\to\repo -Image "$env:TEMP\agy-scratch\ui-bug.png"
+pwsh -NoProfile -File dispatch-codex.ps1 -Role builder -Resume <session_id> -Model gpt-6.2-sol -Reasoning high -PromptFile "$env:TEMP\agy-scratch\followup.txt" -WorkDir D:\path\to\repo -Image "$env:TEMP\agy-scratch\ui-bug.png"
 
 .EXAMPLE
 pwsh -NoProfile -File dispatch-codex.ps1 -Role auditor -Review -Base main -Reasoning high -WorkDir D:\path\to\repo -OutputFile "$env:TEMP\agy-scratch\review.md"
@@ -191,10 +191,17 @@ foreach ($imgItem in $Image) {
     $resolvedImages.Add((Resolve-Path -LiteralPath $imgItem).ProviderPath)
 }
 
-# Resolve model: explicit flag -> role env -> global env -> built-in pool (gpt-6.2-sol / gpt-6.2-astra)
-# Pass 'default' explicitly to omit -m and use ~/.codex/config.toml.
+# Resolve model:
+# - In resume mode: omit -m by default so codex exec resume inherits the original session's model
+#   and preserves prompt cache affinity; only forward -m when -Model is explicitly specified.
+# - In exec/review modes: explicit flag -> role env -> global env -> built-in pool (gpt-6.2-sol / gpt-6.2-astra)
+#   Pass 'default' explicitly to omit -m and use ~/.codex/config.toml.
+$inheritModel = $false
 $resolvedModel = $Model
-if (-not $resolvedModel) {
+if ($mode -eq 'resume' -and -not $resolvedModel) {
+    $inheritModel = $true
+    $resolvedModel = 'inherit'
+} elseif (-not $resolvedModel) {
     if ($Role -eq 'auditor' -and $env:AGY_CODEX_AUDITOR_MODEL) {
         $resolvedModel = $env:AGY_CODEX_AUDITOR_MODEL
     } elseif ($Role -eq 'builder' -and $env:AGY_CODEX_BUILDER_MODEL) {
@@ -209,17 +216,25 @@ if (-not $resolvedModel) {
 }
 
 # Resolve and validate reasoning effort strictly (case-sensitive floor=medium, ceiling=max)
+# In resume mode, omit -c model_reasoning_effort=... by default to inherit the session's baseline
+# and prevent unnecessary prompt cache invalidation unless -Reasoning is explicitly passed.
+$inheritReasoning = $false
 $resolvedReasoning = $Reasoning
-if (-not $resolvedReasoning) {
-    if ($env:AGY_CODEX_REASONING) {
-        $resolvedReasoning = $env:AGY_CODEX_REASONING
-    } else {
-        $resolvedReasoning = 'high'
+if ($mode -eq 'resume' -and -not $resolvedReasoning) {
+    $inheritReasoning = $true
+    $resolvedReasoning = 'inherit'
+} else {
+    if (-not $resolvedReasoning) {
+        if ($env:AGY_CODEX_REASONING) {
+            $resolvedReasoning = $env:AGY_CODEX_REASONING
+        } else {
+            $resolvedReasoning = 'high'
+        }
     }
-}
-$validReasonings = @('medium', 'high', 'xhigh', 'max')
-if ($validReasonings -cnotcontains $resolvedReasoning) {
-    throw "Invalid reasoning effort: '$resolvedReasoning' (expected one of: medium, high, xhigh, max)."
+    $validReasonings = @('medium', 'high', 'xhigh', 'max')
+    if ($validReasonings -cnotcontains $resolvedReasoning) {
+        throw "Invalid reasoning effort: '$resolvedReasoning' (expected one of: medium, high, xhigh, max)."
+    }
 }
 
 # Resolve sandbox for new exec runs
@@ -267,13 +282,15 @@ if ($mode -eq 'resume') {
     $codexArgs.Add('review')
 }
 
-if ($resolvedModel -and $resolvedModel -cne 'default') {
+if (-not $inheritModel -and $resolvedModel -and $resolvedModel -cne 'default') {
     $codexArgs.Add('-m')
     $codexArgs.Add($resolvedModel)
 }
 
-$codexArgs.Add('-c')
-$codexArgs.Add("model_reasoning_effort=$resolvedReasoning")
+if (-not $inheritReasoning -and $resolvedReasoning) {
+    $codexArgs.Add('-c')
+    $codexArgs.Add("model_reasoning_effort=$resolvedReasoning")
+}
 
 if ($mode -eq 'exec') {
     $codexArgs.Add('-s')

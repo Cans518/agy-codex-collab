@@ -44,7 +44,7 @@ Use whenever layouts, dialogs, themes, typography, or interactive components cha
 | `auditor` (new `exec` or `review`) | `read-only` (strictly enforced; `--resume` and `--worktree` rejected) | Guarantees zero accidental writes during audits and reviews. |
 | `builder` (new `exec`, default) | `workspace-write` | Allows editing repo files and running local tests while containing filesystem writes to the workspace (plus `--add-dir` if needed). |
 | `builder` (new `exec`, elevated builds/package installs/network tests) | `danger-full-access` (explicit opt-in via `-Sandbox` / `--sandbox` or `AGY_CODEX_BUILDER_SANDBOX`) | Use only in trusted repositories when `workspace-write` blocks legitimate build/test commands. |
-| `builder` (`--resume`) | Inherits original builder thread's sandbox | Keeps continuity across follow-up turns on the same builder session. |
+| `builder` (`--resume`) | Inherits original builder thread's sandbox; pin original `-Model`/`-Reasoning` from Session Registry | Keeps security scope intact and preserves exact-prefix prompt cache hit rate across all Codex CLI versions; always prefer explicit `<session_id>` over `last` after intervening audits/reviews. |
 
 **Secret Hygiene Rules**:
 - Never place API keys, tokens, passwords, or private `.env` contents inside scratch prompt files.

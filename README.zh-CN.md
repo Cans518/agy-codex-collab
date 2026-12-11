@@ -9,7 +9,7 @@
 
 ## 核心特性
 
-- **更主动的 Codex 协同交互（哈吉米 ↔ 龙龙）**：Antigravity 与 Codex 协作时自称 **哈吉米**、称呼 Codex 为 **龙龙**；默认采用 Codex-First 协作模式 —— 规划前主动发起只读代码库侦察、实现/测试默认委派给 Builder、遇到局部缺陷或视觉审查问题时通过 `--resume` + `--image` 多轮续接 Builder 上下文、交付前自动发起 `--review` 只读 diff 交叉审查。
+- **更主动的 Codex 协同交互与高缓存命中复用（哈吉米 ↔ 龙龙）**：Antigravity 与 Codex 协作时自称 **哈吉米**、称呼 Codex 为 **龙龙**；默认采用 Codex-First 协作模式 —— 规划前主动发起只读代码库侦察、实现/测试默认委派给 Builder、遇到局部缺陷/视觉审查/同模块连续子批次时通过显式 `--resume <session_id>` 复用活跃 Builder 会话（按 Session Registry 锁定原会话模型与思考强度以维持 Prompt Cache 高命中率）并支持 `--image` 截图反馈，交付前自动发起 `--review` 只读 diff 交叉审查。
 - **按任务难度动态路由模型与思考强度**：默认仅使用最新的 **`gpt-6.2-sol`**（Builder 默认）与 **`gpt-6.2-astra`**（Auditor 默认）两个模型，思考强度默认下限 **`medium`**、上限 **`max`**（支持 `medium` / `high` / `xhigh` / `max`）。
 - **清晰的职责边界与 RACI 决策矩阵**：明确划分 **Antigravity（产品/架构/编排/视觉验收/发布审批）**、**Codex Builder（实现/测试/构建/本地原子提交）** 与 **Codex Auditor（仅限全新 `read-only` / `review` 独立审计与侦察）** 的归属与硬性红线，并内置冲突仲裁机制。
 - **更长范围的自适应定时巡检（`60s–3600s`）**：覆盖 1 分钟至 60 分钟四档监控窗口，配合 `TimerCondition` 事件提前唤醒 —— 任务提前完成或失败时零等待延迟，大型编译、迁移或全仓审计期间避免高频轮询干扰。
@@ -83,8 +83,8 @@ pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role builder -Reasoning high -
 # 2. 派发只读 Auditor 审计并将报告输出到仓库外路径（默认 gpt-6.2-astra）
 pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role auditor -Reasoning xhigh -PromptFile "$env:TEMP\agy-scratch\audit.txt" -WorkDir D:\path\to\repo -OutputFile "$env:TEMP\agy-scratch\audit.md"
 
-# 3. 续接上次 Builder 会话并附带 UI 缺陷截图
-pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role builder -Resume last -Reasoning medium -PromptFile "$env:TEMP\agy-scratch\fix-ui.txt" -WorkDir D:\path\to\repo -Image "$env:TEMP\agy-scratch\ui-bug.png"
+# 3. 通过显式 session_id 续接活跃 Builder 会话并附带 UI 缺陷截图（按 Session Registry 锁定原模型与思考强度以保跨版本缓存命中）
+pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role builder -Resume <session_id> -Model gpt-6.2-sol -Reasoning high -PromptFile "$env:TEMP\agy-scratch\fix-ui.txt" -WorkDir D:\path\to\repo -Image "$env:TEMP\agy-scratch\ui-bug.png"
 
 # 4. 针对 main 分支执行只读 Diff 审查（也可单独传 -PromptFile 执行自定义审查清单）
 pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role auditor -Review -Base main -Reasoning high -WorkDir D:\path\to\repo -OutputFile "$env:TEMP\agy-scratch\review.md"
@@ -101,8 +101,8 @@ bash scripts/dispatch-codex.sh --role builder --reasoning high --prompt /tmp/agy
 # 2. 派发只读 Auditor 审计（默认 gpt-6.2-astra）
 bash scripts/dispatch-codex.sh --role auditor --reasoning xhigh --prompt /tmp/agy-scratch/audit.txt --workdir /path/to/repo --output /tmp/agy-scratch/audit.md
 
-# 3. 续接上次 Builder 会话并附带截图
-bash scripts/dispatch-codex.sh --role builder --resume last --reasoning medium --prompt /tmp/agy-scratch/fix-ui.txt --workdir /path/to/repo --image /tmp/agy-scratch/ui-bug.png
+# 3. 通过显式 session_id 续接活跃 Builder 会话并附带截图（按 Session Registry 锁定原模型与思考强度以保跨版本缓存命中）
+bash scripts/dispatch-codex.sh --role builder --resume <session_id> --model gpt-6.2-sol --reasoning high --prompt /tmp/agy-scratch/fix-ui.txt --workdir /path/to/repo --image /tmp/agy-scratch/ui-bug.png
 
 # 4. 执行只读 Diff 审查（也可单独传 --prompt 执行自定义审查清单）
 bash scripts/dispatch-codex.sh --role auditor --review --base main --reasoning high --workdir /path/to/repo --output /tmp/agy-scratch/review.md
@@ -113,7 +113,7 @@ bash scripts/dispatch-codex.sh --role builder --prompt /tmp/agy-scratch/batch1.t
 
 ## 可选环境变量
 
-默认 `builder` 使用 `gpt-6.2-sol`、`auditor` 使用 `gpt-6.2-astra`，思考强度默认 `high`（严格限定在 `medium` / `high` / `xhigh` / `max`）。如需省略 `-m` 改用 `~/.codex/config.toml` 默认模型，可显式传入 `--model default` 或设置 `AGY_CODEX_MODEL=default`。
+全新 `exec` / `review` 模式下，默认 `builder` 使用 `gpt-6.2-sol`、`auditor` 使用 `gpt-6.2-astra`，思考强度默认 `high`（严格限定在 `medium` / `high` / `xhigh` / `max`）；如需省略 `-m` 改用 `~/.codex/config.toml` 默认模型，可显式传入 `--model default` 或设置 `AGY_CODEX_MODEL=default`。而在 `--resume` 模式下，建议显式传入 Session Registry 记录的原会话 `--model` 与 `--reasoning`（跨 Codex CLI 版本均能稳定保缓存）；若省略，脚本也不再盲目套用默认模型或 `AGY_CODEX_*` 兜底环境变量，而是省略 `-m` / `-c` 让新版 CLI 继承原会话配置。
 
 | 环境变量 | 说明 | 默认值 |
 | --- | --- | --- |

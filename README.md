@@ -9,7 +9,7 @@
 
 ## Why This Skill?
 
-- **Proactive Codex-First Collaboration (`哈吉米 <-> 龙龙`)**: Engages Codex early for pre-plan codebase reconnaissance, delegates cohesive implementation/test batches by default, continues active builder sessions with `--resume`, attaches UI screenshots via `--image`, and cross-checks diffs with `--review`.
+- **Proactive Codex-First & Cache-Aware Reuse (`哈吉米 <-> 龙龙`)**: Engages Codex early for pre-plan codebase reconnaissance, delegates cohesive implementation/test batches by default, reuses active `builder` threads via explicit `--resume <session_id>` (pinning original model & reasoning from the Session Registry to preserve prompt cache hit rate), attaches UI screenshots via `--image`, and cross-checks diffs with `--review`.
 - **Difficulty-Based Model & Reasoning Routing**: Defaults strictly to the latest two-model pool (**`gpt-6.2-sol`** for `builder`, **`gpt-6.2-astra`** for `auditor`) with reasoning effort ranging from **`medium` (floor)** to **`max` (ceiling)** (`medium`, `high`, `xhigh`, `max`).
 - **Crystal-Clear Role Separation**: Explicit ownership, RACI decision rights, and hard boundaries between **Antigravity (Lead & Orchestrator)**, **Codex Builder (`workspace-write` / optional `danger-full-access`)**, and **Codex Independent Auditor (fresh `read-only` / `review` only)**.
 - **Long-Horizon Adaptive Supervision (`60s–3600s`)**: Tiered scheduled check-ins from 1 minute up to 60 minutes with reactive early wakeup (`TimerCondition`) — zero latency wasted when jobs finish early, zero busy-polling during massive builds or audits.
@@ -83,8 +83,8 @@ pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role builder -Reasoning high -
 # 2. Run an independent read-only audit (default: gpt-6.2-astra, reasoning=xhigh, external report)
 pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role auditor -Reasoning xhigh -PromptFile "$env:TEMP\agy-scratch\audit.txt" -WorkDir D:\path\to\repo -OutputFile "$env:TEMP\agy-scratch\audit.md"
 
-# 3. Resume the previous builder session with a follow-up prompt and UI screenshot
-pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role builder -Resume last -Reasoning medium -PromptFile "$env:TEMP\agy-scratch\fix-ui.txt" -WorkDir D:\path\to\repo -Image "$env:TEMP\agy-scratch\ui-bug.png"
+# 3. Resume an active builder session by explicit session_id with a UI screenshot (pin original model & reasoning from Session Registry for deterministic cache hits)
+pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role builder -Resume <session_id> -Model gpt-6.2-sol -Reasoning high -PromptFile "$env:TEMP\agy-scratch\fix-ui.txt" -WorkDir D:\path\to\repo -Image "$env:TEMP\agy-scratch\ui-bug.png"
 
 # 4. Run a read-only diff review against main (or standalone custom checklist via -PromptFile)
 pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role auditor -Review -Base main -Reasoning high -WorkDir D:\path\to\repo -OutputFile "$env:TEMP\agy-scratch\review.md"
@@ -101,8 +101,8 @@ bash scripts/dispatch-codex.sh --role builder --reasoning high --prompt /tmp/agy
 # 2. Run an independent read-only audit (default: gpt-6.2-astra, reasoning=xhigh, external report)
 bash scripts/dispatch-codex.sh --role auditor --reasoning xhigh --prompt /tmp/agy-scratch/audit.txt --workdir /path/to/repo --output /tmp/agy-scratch/audit.md
 
-# 3. Resume the previous builder session with a follow-up prompt and UI screenshot
-bash scripts/dispatch-codex.sh --role builder --resume last --reasoning medium --prompt /tmp/agy-scratch/fix-ui.txt --workdir /path/to/repo --image /tmp/agy-scratch/ui-bug.png
+# 3. Resume an active builder session by explicit session_id with a UI screenshot (pin original model & reasoning from Session Registry for deterministic cache hits)
+bash scripts/dispatch-codex.sh --role builder --resume <session_id> --model gpt-6.2-sol --reasoning high --prompt /tmp/agy-scratch/fix-ui.txt --workdir /path/to/repo --image /tmp/agy-scratch/ui-bug.png
 
 # 4. Run a read-only diff review against main (or standalone custom checklist via --prompt)
 bash scripts/dispatch-codex.sh --role auditor --review --base main --reasoning high --workdir /path/to/repo --output /tmp/agy-scratch/review.md
@@ -113,7 +113,7 @@ bash scripts/dispatch-codex.sh --role builder --prompt /tmp/agy-scratch/batch1.t
 
 ## Configuration (Optional Environment Variables)
 
-By default, `builder` uses `gpt-6.2-sol`, `auditor` uses `gpt-6.2-astra`, and reasoning effort defaults to `high` (validated in `medium|high|xhigh|max`). Pass `default` to `--model` / `AGY_CODEX_MODEL` if you want to omit `-m` and inherit `~/.codex/config.toml`.
+By default (for new `exec` and `review` runs), `builder` uses `gpt-6.2-sol`, `auditor` uses `gpt-6.2-astra`, and reasoning effort defaults to `high` (validated in `medium|high|xhigh|max`). Pass `default` to `--model` / `AGY_CODEX_MODEL` if you want to omit `-m` and inherit `~/.codex/config.toml`. In `--resume` mode, pin the original session's `--model` and `--reasoning` from your Session Registry for deterministic cache hits across all Codex CLI versions; if omitted, both scripts leave `-m` and `-c model_reasoning_effort=...` unset (ignoring `AGY_CODEX_*` fallbacks) rather than injecting default overrides.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |

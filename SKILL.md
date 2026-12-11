@@ -4,11 +4,11 @@ description: >-
   Cross-platform (Windows, Linux, macOS), stack-agnostic playbook for proactive
   collaboration between Antigravity (哈吉米) and Codex CLI (龙龙). Enforces strict
   role boundaries, difficulty-based model/reasoning routing (gpt-6.2-sol and
-  gpt-6.2-astra, medium to max), multi-turn session resume and diff review,
-  long-horizon adaptive supervision (60s-3600s), and independent read-only audits.
-  Use proactively for multi-phase engineering, feature delivery, debugging,
-  migrations, test authoring, UI/visual verification, deep codebase audits, or
-  behavior-preserving refactoring.
+  gpt-6.2-astra, medium to max), cache-aware multi-turn session reuse (resume)
+  and diff review, long-horizon adaptive supervision (60s-3600s), and
+  independent read-only audits. Use proactively for multi-phase engineering,
+  feature delivery, debugging, migrations, test authoring, UI/visual
+  verification, deep codebase audits, or behavior-preserving refactoring.
 ---
 
 # Antigravity (哈吉米) x Codex (龙龙) Collaborative Engineering Playbook
@@ -26,7 +26,7 @@ Do **not** wait for the user to ask to invoke Codex. Whenever this skill is acti
 
 1. **Pre-Plan Reconnaissance**: Before locking a plan on an unfamiliar or multi-module repository, dispatch a read-only `auditor` run to map architecture, call sites, test commands, and risks.
 2. **Default Execution Delegation**: Delegate implementation, bug fixes, migrations, test suites, refactors, and doc/example updates to a `builder` run — do not keep mechanical work inside Antigravity merely because it looks small.
-3. **Active Multi-Turn Dialogue (`resume`)**: Treat 龙龙 as a continuous collaborator, not a one-shot black box. For active `builder` threads, capture the session ID (or use `--last`) and proactively follow up via `resume` when outputs are partial, edge cases remain open, tests fail, or 哈吉米's visual inspection reveals UI defects (attach screenshots via `--image`).
+3. **Cache-Aware Multi-Turn Reuse (`resume`)**: Treat 龙龙 as a continuous collaborator, not a one-shot black box. For active `builder` threads, always record the explicit `session_id` (UUID) and proactively reuse it via `resume` for immediate follow-ups, remediation batches, visual-audit fixes (`--image`), escalation rulings, and sequential sub-batches in the same subsystem (see Section 3 for cache-preservation and rotation rules).
 4. **Proactive Mid-Flight Supervision**: On each scheduled check, read recent output actively. Detect stalls, loops, scope drift, or toolchain issues early and course-correct instead of waiting passively for failure.
 5. **Mandatory Closing Cross-Check (`review` / `auditor`)**: After any non-trivial builder batch — or after 哈吉米 edits UI/docs directly — proactively run a fresh read-only `review` or `auditor` pass to verify the diff before declaring completion.
 6. **Channel Selection**: Use file-piped `codex exec` via `scripts/dispatch-codex.*` as the primary engine for bounded batches, sandboxed audits, `resume`, `review`, and `--worktree` isolation. If a `codex` MCP server is also configured in the session, it may be used optionally for quick synchronous consultations, never as a substitute for async batched execution.
@@ -37,14 +37,47 @@ By default, dispatch **only** the two latest models — **`gpt-6.2-sol`** and **
 
 | Task Difficulty | Typical Workload | Model Selection (Default Pool) | Reasoning Effort |
 | --- | --- | --- | --- |
-| **Low–Standard (简单/常规)** | Small bug fix, focused doc/test update, quick pre-plan recon, fast diff review, routine `resume` follow-up | `gpt-6.2-sol` (Builder / fast recon) · `gpt-6.2-astra` (Auditor) | `medium` (floor) |
+| **Low–Standard (简单/常规)** | Small bug fix, focused doc/test update, quick pre-plan recon, fast diff review | `gpt-6.2-sol` (Builder / fast recon) · `gpt-6.2-astra` (Auditor) | `medium` (floor) |
 | **Standard Engineering (中等/标准)** | Cohesive feature batch, regression suite, multi-file refactor, standard module audit | `gpt-6.2-sol` (Builder) · `gpt-6.2-astra` (Auditor) | `high` (default) |
 | **High Complexity (高难/深水区)** | Cross-module architecture refactor, concurrency/race debugging, multi-dimension security/perf audit | `gpt-6.2-sol` (heavy Builder) or `gpt-6.2-astra` (design-heavy Builder / Auditor) | `xhigh` |
 | **Critical / Extreme (极难/里程碑)** | Core protocol/crypto/numerical invariants, repo-wide architecture blueprint, release-blocking root-cause or final audit | `gpt-6.2-astra` (Auditor / deep reasoning) · `gpt-6.2-sol` (critical Builder) | `max` (ceiling) |
 
-> **Overrides**: Both scripts default to `gpt-6.2-sol` (`builder`) and `gpt-6.2-astra` (`auditor`) with reasoning `high` (validated strictly in `medium|high|xhigh|max`). Override per dispatch with `-Model`/`--model` and `-Reasoning`/`--reasoning`, or via environment variables (`AGY_CODEX_BUILDER_MODEL`, `AGY_CODEX_AUDITOR_MODEL`, `AGY_CODEX_MODEL`, `AGY_CODEX_REASONING`, `AGY_CODEX_BUILDER_SANDBOX`).
+> **Overrides & Resume Pinning**: For **new `exec` / `review` runs**, both scripts default to `gpt-6.2-sol` (`builder`) and `gpt-6.2-astra` (`auditor`) with reasoning `high` (validated strictly in `medium|high|xhigh|max`), overridable via `-Model`/`--model`, `-Reasoning`/`--reasoning`, or `AGY_CODEX_*` env vars (`AGY_CODEX_BUILDER_MODEL`, `AGY_CODEX_AUDITOR_MODEL`, `AGY_CODEX_MODEL`, `AGY_CODEX_REASONING`, `AGY_CODEX_BUILDER_SANDBOX`). For **`resume` runs**, pin the **exact original** `-Model` and `-Reasoning` from your Session Registry so every Codex CLI version preserves the prompt prefix deterministically; if omitted, the scripts avoid injecting default/env overrides and let Codex CLI inherit from the session rollout.
 
-## 3. Explicit Role Boundaries & Decision Rights
+## 3. Cache-Aware Session Reuse (`resume`) Rules
+
+Prompt caching matches an **exact token prefix from token 0** (system prompt, tool schema, previously read files, and prior tool trajectories). Reusing an active `builder` conversation via `codex exec resume` appends only the new turn onto the warm prefix — raising prompt cache hit rates (often ~90%+), cutting TTFT/token cost, and eliminating redundant codebase re-discovery turns.
+
+### Five Mandatory Rules for Cache-Preserving `resume`
+
+1. **Track Explicit `session_id` — Never Blindly Rely on `last`**:
+   - Capture every new `builder` thread's UUID from its output (`session id: <uuid>` on stderr, or `thread_id` in `--json` output) and keep a compact **Session Registry** in 哈吉米's working notes (`thread_key -> {session_id, model, reasoning, workdir, branch, scope, last_active_at, turn_count}`).
+   - Always pass `-Resume <session_id>` / `--resume <session_id>`. **Never** use `last` if any `auditor`, `review`, or parallel Codex run executed in the same `WorkDir` since the builder's last turn (`--last` picks the newest session in that directory, which would hijack the wrong thread and bust cache).
+2. **Lock Model & Reasoning Baseline (Prefix Stability)**:
+   - **Never switch models on `resume`**: Prompt cache is strictly model-scoped; switching between `gpt-6.2-sol` and `gpt-6.2-astra` causes an immediate 100% cache miss.
+   - **Pin the exact original `-Model` and `-Reasoning` from your Session Registry**: Always pass the resumed session's recorded model and reasoning effort explicitly (do not casually downgrade `high -> medium` on routine follow-ups, and do not rely blindly on omitted flags because some Codex CLI versions reload `~/.codex/config.toml` when `-m`/`-c` are omitted). Only change `-Reasoning` when task difficulty genuinely shifts; if a model switch is required, start a fresh session instead. (When `-Model`/`-Reasoning` are omitted manually, `dispatch-codex.*` leaves `-m`/`-c` unset rather than injecting role/env defaults so modern CLIs can inherit the rollout baseline.)
+3. **Send Delta-Only Follow-Up Prompts**:
+   - Do **not** re-paste unchanged background specs, architecture summaries, or files that 龙龙 already read in Turn 1. Keep `resume` prompts strictly incremental: new failures, audit finding IDs, attached screenshots (`--image`), updated constraints/rulings, and verification commands.
+4. **Reuse While Warm; Rotate Before Context Rot**:
+   - Prompt caches use a sliding TTL (typically ~5–30 minutes depending on tier/model). Prioritize `resume` for hot/warm continuations on the **same subsystem and branch**.
+   - Rotate to a fresh `builder` session once a thread exceeds **~5–8 substantial build turns**, hits heavy context compaction, or accumulates noisy failed debugging attempts.
+5. **Builder-Only Hard Boundary (Security & Independence)**:
+   - `resume` is strictly forbidden for `auditor` and `review`. `codex exec resume` inherits the original thread's writable sandbox (cannot enforce `-s read-only`), and reusing a builder's conversation destroys audit independence via confirmation bias.
+
+### Decision Matrix: Reuse (`resume`) vs. Start Fresh (`exec`)
+
+| Situation | Action | Why |
+| --- | --- | --- |
+| Immediate fix for `PARTIAL` batch, failed test, or post-review findings | **`resume <session_id>`** (same model/reasoning) | Hot KV cache + full knowledge of recent edits & test commands; zero re-read overhead. |
+| Visual/UI audit polish loop with screenshots (`--image`) | **`resume <session_id>`** + `--image` | 龙龙 already has component structure and styles in hot cache. |
+| Escalation ruling after `BLOCKED` invariant/requirement question | **`resume <session_id>`** | Continues exact in-flight reasoning without re-discovering context. |
+| Next cohesive sub-batch in the **same subsystem & branch** within warm TTL | **`resume <session_id>`** | High prefix hit rate across closely coupled implementation phases. |
+| Independent code audit, recon, or closing diff review (`auditor` / `review`) | **Fresh `exec` / `review`** (`-s read-only`) | Mandatory security (`read-only`) + zero confirmation bias. |
+| Model switch needed (`gpt-6.2-sol` <-> `gpt-6.2-astra`) | **Fresh `exec`** | Prompt cache is per-model; resuming pays full uncached input cost on old history. |
+| Unrelated subsystem, switched Git branch, or large external edits | **Fresh `exec`** | Cached file contents are stale/irrelevant and risk stale-line edits. |
+| Cold idle session (past TTL) + new scope, >5–8 heavy turns, or derailed loop | **Fresh `exec`** | Prevents context rot, anchoring bias, and uncached token bloat. |
+
+## 4. Explicit Role Boundaries & Decision Rights
 
 ### Role Definitions
 
@@ -72,7 +105,7 @@ By default, dispatch **only** the two latest models — **`gpt-6.2-sol`** and **
 - **Builder hits a broken invariant or missing requirement**: 龙龙 stops before altering protected contracts and reports exact evidence; 哈吉米 decides or asks the user (`ask_question`), then resumes Builder with the ruling.
 - **Auditor disputes Builder's implementation**: 哈吉米 inspects the cited `file:line`, arbitrates based on user requirements and severity, and either dispatches a targeted remediation batch or documents why a finding is deferred/rejected.
 
-## 4. Universal Six-Stage Workflow
+## 5. Universal Six-Stage Workflow
 
 1. **Align Scope, Recon & Lock Invariants**
    - Clarify ambiguous goals, naming, and non-goals with the user upfront.
@@ -114,7 +147,7 @@ By default, dispatch **only** the two latest models — **`gpt-6.2-sol`** and **
    - Re-run all verification gates without weakening tolerances or skipping checks.
    - Remove temporary prompt files, scratch screenshots, and transient logs; verify `git status` is clean.
 
-## 5. Core Guardrails
+## 6. Core Guardrails
 
 - **File-piped UTF-8 prompts only**: Always feed long prompts from a UTF-8 (no BOM) file via stdin through `dispatch-codex.*` so quoting, `$`, backticks, and non-ASCII text survive intact on Windows, Linux, and macOS.
 - **No secrets in prompt files**: Never write API keys, tokens, or credentials into temporary prompt files; delete scratch prompts once the batch closes.
@@ -122,7 +155,7 @@ By default, dispatch **only** the two latest models — **`gpt-6.2-sol`** and **
 - **Preserve invariants under refactoring**: Never loosen assertions, alter protected contracts, or break compatibility to make a check pass.
 - **Verify before claiming**: Ground every status update in real exit codes, test counts, commit SHAs, and inspected outputs; link files with clickable `file:///` URLs.
 
-## 6. Progressive References
+## 7. Progressive References
 
 - **Proactive interaction loops, difficulty routing, `resume`/`review`/`--worktree` recipes & 60s–3600s supervision playbook**: [references/supervision-and-interaction.md](./references/supervision-and-interaction.md)
 - **Stack-agnostic prompt templates (Implementation, Audit, Blueprint, Refactor, Regression, Recon, Resume, Diff Review, Root-Cause Debug)**: [references/prompt-templates.md](./references/prompt-templates.md)

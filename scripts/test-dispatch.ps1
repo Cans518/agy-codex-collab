@@ -141,14 +141,32 @@ try {
         $r4c = Invoke-Dispatcher @('-Role', 'auditor', '-Worktree', '-PromptFile', 'prompt.txt', '-WorkDir', $workDir, '-DryRun')
         Assert-True ($r4c.ExitCode -ne 0) 'Auditor rejects -Worktree (H3)'
 
-        # 5. Builder resume with last + image + medium reasoning; rejects -Worktree
-        $r5a = Invoke-Dispatcher @('-Role', 'builder', '-Resume', 'last', '-Reasoning', 'medium', '-PromptFile', 'prompt.txt', '-WorkDir', $workDir, '-Image', 'shot.png', '-DryRun')
-        Assert-True ($r5a.ExitCode -eq 0) 'Builder resume dry-run exits 0'
-        Assert-True ($r5a.Output -match 'exec resume ') 'Resume invokes codex exec resume'
-        Assert-True ($r5a.Output -match '--last') 'Resume last maps to --last'
+        # 5. Builder resume: cache-preserving inheritance by default, explicit UUID, explicit overrides, rejects -Worktree
+        $env:AGY_CODEX_BUILDER_MODEL = 'gpt-6.2-sol'
+        $env:AGY_CODEX_REASONING = 'high'
+        $sampleUuid = '019a0000-1111-7222-8333-444455556666'
+        $r5a = Invoke-Dispatcher @('-Role', 'builder', '-Resume', $sampleUuid, '-PromptFile', 'prompt.txt', '-WorkDir', $workDir, '-Image', 'shot.png', '-DryRun')
+        Remove-Item Env:AGY_CODEX_BUILDER_MODEL, Env:AGY_CODEX_REASONING -ErrorAction SilentlyContinue
+        Assert-True ($r5a.ExitCode -eq 0) 'Builder resume (inherit) dry-run exits 0'
+        Assert-True ($r5a.Output -match 'MODE=resume') 'Resume mode is resume'
+        Assert-True ($r5a.Output -match 'MODEL=inherit') 'Resume omits model override by default (preserves prompt cache)'
+        Assert-True ($r5a.Output -match 'REASONING=inherit') 'Resume omits reasoning override by default (preserves prompt cache)'
+        Assert-True ($r5a.Output -notmatch ' -m ') 'Resume without -Model does not inject -m even when env var is set'
+        Assert-True ($r5a.Output -notmatch 'model_reasoning_effort=') 'Resume without -Reasoning does not inject reasoning override even when env var is set'
+        Assert-True ($r5a.Output -match ('exec resume .*' + [regex]::Escape($sampleUuid))) 'Resume passes explicit session UUID'
         Assert-True ($r5a.Output -match '--image') 'Resume forwards --image'
-        $r5b = Invoke-Dispatcher @('-Role', 'builder', '-Resume', 'last', '-Worktree', '-PromptFile', 'prompt.txt', '-WorkDir', $workDir, '-DryRun')
-        Assert-True ($r5b.ExitCode -ne 0) 'Resume rejects -Worktree (H3)'
+
+        $r5b = Invoke-Dispatcher @('-Role', 'builder', '-Resume', 'last', '-Model', 'gpt-6.2-sol', '-Reasoning', 'medium', '-PromptFile', 'prompt.txt', '-WorkDir', $workDir, '-DryRun')
+        Assert-True ($r5b.ExitCode -eq 0) 'Builder resume with explicit model/reasoning dry-run exits 0'
+        Assert-True ($r5b.Output -match '--last') 'Resume last maps to --last'
+        Assert-True ($r5b.Output -match '-m gpt-6\.2-sol') 'Resume forwards explicit -Model'
+        Assert-True ($r5b.Output -match '-c model_reasoning_effort=medium') 'Resume forwards explicit -Reasoning'
+
+        $r5c = Invoke-Dispatcher @('-Role', 'builder', '-Resume', 'last', '-Reasoning', 'inherit', '-PromptFile', 'prompt.txt', '-WorkDir', $workDir, '-DryRun')
+        Assert-True ($r5c.ExitCode -ne 0) 'Resume rejects literal -Reasoning inherit'
+
+        $r5d = Invoke-Dispatcher @('-Role', 'builder', '-Resume', 'last', '-Worktree', '-PromptFile', 'prompt.txt', '-WorkDir', $workDir, '-DryRun')
+        Assert-True ($r5d.ExitCode -ne 0) 'Resume rejects -Worktree (H3)'
 
         # 6. Review contract guardrails (H2, M4)
         $r6a = Invoke-Dispatcher @('-Role', 'auditor', '-Review', '-Base', 'main', '-WorkDir', $workDir, '-DryRun')

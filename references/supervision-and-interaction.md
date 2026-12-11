@@ -12,10 +12,11 @@ This playbook defines **how Antigravity (`哈吉米`) actively collaborates with
 ### Model & Reasoning Selection (`gpt-6.2-sol` / `gpt-6.2-astra`, `medium`–`max`)
 - **Default model pool**: strictly **`gpt-6.2-sol`** (default for `builder`) and **`gpt-6.2-astra`** (default for `auditor`).
 - **Reasoning floor & ceiling**: never dispatch below **`medium`**; escalate smoothly up to **`max`** based on difficulty:
-  - **`medium`**: small fixes, targeted doc/test updates, quick recon, fast diff reviews, routine `resume` follow-ups.
+  - **`medium`**: small fixes, targeted doc/test updates, quick recon, fast diff reviews.
   - **`high`** (default): standard feature batches, regression suites, multi-file refactors, focused module audits.
   - **`xhigh`**: cross-module architectural refactors, concurrency/race root-cause debugging, multi-dimension security/performance audits.
   - **`max`**: critical protocol/crypto/numerical invariants, repo-wide architecture blueprints, release-blocking audits or hard root-cause investigations.
+- **Resume baseline pinning**: On `--resume`, always pass the **exact original** `-Model` and `-Reasoning` recorded in your Session Registry so every Codex CLI version preserves the prompt cache prefix (instead of casually downgrading `high -> medium` or risking `config.toml` fallback on omitted flags). Only change `-Reasoning` when difficulty genuinely shifts; if a model switch is required, start a fresh session instead. (If flags are omitted manually, `dispatch-codex.*` avoids injecting role/env defaults so modern CLIs can inherit rollout state.)
 
 ---
 
@@ -33,16 +34,31 @@ Do not treat 龙龙 as a passive, single-shot code generator. Engage 龙龙 proa
 - **Action**: Dispatch a `builder` run ([Template A](./prompt-templates.md#template-a--cohesive-implementation-or-fix-batch-builder)) owning code + tests + checks + atomic local commit (`gpt-6.2-sol`, `medium`–`max` by difficulty).
 - **Payoff**: Frees 哈吉米 to focus on architecture, user alignment, and verification rather than line-by-line editing.
 
-### Pattern 3 — Multi-Turn Builder Session Resume (Iterative Follow-Up)
-- **When**:
-  - A `builder` completes with partial coverage, a skipped test, or an unresolved edge case.
+### Pattern 3 — Cache-Aware Multi-Turn Builder Session Reuse (`resume`)
+- **Why Reuse Matters**: Prompt caching performs exact prefix matching from token 0 (system prompt, tool schema, read files, and prior tool outputs). Resuming a warm `builder` session appends only the incremental delta turn, typically maintaining high cached-input hit rates (~90%+), cutting TTFT and input token spend, and avoiding redundant file-rediscovery turns.
+- **When to Reuse (`resume`)**:
+  - A `builder` completes with `PARTIAL` coverage, a failed/skipped test, or an unresolved edge case.
+  - Post-batch `review` or `auditor` flags targeted fixes in the same subsystem.
   - 哈吉米's visual/UX inspection finds layout, contrast, or copy defects (pass captured screenshots via `-Image` / `--image`).
-- **Safety Rule**: `--resume` is restricted to **`builder`** runs because `codex exec resume` inherits the original thread's permissions and cannot re-enforce `-s read-only`. Always start a fresh `-Role auditor` run for read-only follow-up audits.
-- **Action**: Preserve 龙龙's in-flight builder context by resuming instead of starting cold:
-  - **Windows (PowerShell 7+)**: `pwsh -NoProfile -File <skillDir>/scripts/dispatch-codex.ps1 -Role builder -Resume <session_id|last> -Reasoning medium -PromptFile <external-followup.txt> -WorkDir <repo> [-Image <external-shot.png>]`
-  - **Windows (PowerShell 5.1)**: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <skillDir>/scripts/dispatch-codex.ps1 -Role builder -Resume <session_id|last> -Reasoning medium -PromptFile <external-followup.txt> -WorkDir <repo>`
-  - **Linux / macOS (Bash 3.2+)**: `bash <skillDir>/scripts/dispatch-codex.sh --role builder --resume <session_id|last> --reasoning medium --prompt <external-followup.txt> --workdir <repo> [--image <external-shot.png>]`
-- **Tip**: Pass `-Json` / `--json` on initial runs if you want to extract the exact session UUID programmatically from JSONL output; otherwise `--resume last` resumes the newest session for the working directory.
+  - A `BLOCKED` builder receives an escalation ruling from 哈吉米 / the user.
+  - The next cohesive sub-batch targets the **same subsystem and branch** while the session is still warm (within sliding cache TTL, typically ~5–30 min) and under the rotation budget (~5–8 substantial build turns).
+- **When to Start Fresh (`exec`) Instead**:
+  - Any `auditor` or `review` run (**mandatory security & independence rule** — `--resume` is rejected for `auditor` because `codex exec resume` cannot re-enforce `-s read-only`, and sharing builder history creates confirmation bias).
+  - A **model switch** is needed (`gpt-6.2-sol` <-> `gpt-6.2-astra`, since prompt cache is per-model).
+  - Moving to an **unrelated subsystem**, switching Git branches, or after major external edits that invalidate previously cached file contents.
+  - The session is **cold** (idle past TTL) with a new scope, hit heavy compaction / >5–8 substantial turns, or looped on failed debugging dead-ends.
+- **Mandatory Session Registry (Avoid `--last` Collisions)**:
+  - Capture every new `builder` thread's explicit UUID from stderr (`session id: <uuid>`) or `--json` (`thread_id`) and maintain a concise tracking note:
+    ```text
+    [Session Registry]
+    - feat-auth-api: id=019a... | model=gpt-6.2-sol | reasoning=high | branch=feat/auth | turns=2 | last_active=14:22 | scope=src/auth/
+    ```
+  - Always pass `-Resume <session_id>` / `--resume <session_id>`. Only fall back to `last` when strictly **one** builder session exists in `WorkDir` and **zero** intervening `auditor`/`review`/other Codex runs have executed (otherwise `--last` silently resumes the intervening auditor/review thread!).
+- **Cache-Preservation Actions** (pin the **exact original** `-Model` and `-Reasoning` from your Session Registry for deterministic cross-version cache hits; send **delta-only** prompts without re-pasting unchanged specs):
+  - **Windows (PowerShell 7+)**: `pwsh -NoProfile -File <skillDir>/scripts/dispatch-codex.ps1 -Role builder -Resume <session_id> -Model <orig_model> -Reasoning <orig_reasoning> -PromptFile <external-followup.txt> -WorkDir <repo> [-Image <external-shot.png>]`
+  - **Windows (PowerShell 5.1)**: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <skillDir>/scripts/dispatch-codex.ps1 -Role builder -Resume <session_id> -Model <orig_model> -Reasoning <orig_reasoning> -PromptFile <external-followup.txt> -WorkDir <repo>`
+  - **Linux / macOS (Bash 3.2+)**: `bash <skillDir>/scripts/dispatch-codex.sh --role builder --resume <session_id> --model <orig_model> --reasoning <orig_reasoning> --prompt <external-followup.txt> --workdir <repo> [--image <external-shot.png>]`
+- **Fallback behavior**: If `-Model` / `-Reasoning` are omitted on manual `resume` invocations, `dispatch-codex.*` omits `-m` / `-c` (ignoring `AGY_CODEX_*` env fallbacks) rather than silently forcing `gpt-6.2-sol` + `high`. However, pinning the original values from the Session Registry is preferred because older Codex CLI versions reload `~/.codex/config.toml` when those flags are omitted.
 
 ### Pattern 4 — Proactive Closing Cross-Check (`review`)
 - **When**: Immediately after a builder batch commits, or after 哈吉米 makes direct UI/doc edits.
