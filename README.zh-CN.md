@@ -10,7 +10,7 @@
 ## 核心特性
 
 - **更主动的 Codex 协同交互与高缓存命中复用（哈吉米 ↔ 龙龙）**：Antigravity 与 Codex 协作时自称 **哈吉米**、称呼 Codex 为 **龙龙**；默认采用 Codex-First 协作模式 —— 规划前主动发起只读代码库侦察、实现/测试默认委派给 Builder、遇到局部缺陷/视觉审查/同模块连续子批次时通过显式 `--resume <session_id>` 复用活跃 Builder 会话（按 Session Registry 锁定原会话模型与思考强度以维持 Prompt Cache 高命中率）并支持 `--image` 截图反馈，交付前自动发起 `--review` 只读 diff 交叉审查。
-- **按任务难度动态路由模型与思考强度**：默认仅使用最新的 **`gpt-6.2-sol`**（Builder 默认）与 **`gpt-6.2-astra`**（Auditor 默认）两个模型，思考强度默认下限 **`medium`**、上限 **`max`**（支持 `medium` / `high` / `xhigh` / `max`）。
+- **按任务难度动态路由模型与思考强度**：基于三模型池进行动态路由 —— **`gpt-6.2-sol`**（Builder 默认）、**`gpt-6.3-astra`**（Auditor 默认，及高难/极难审计与复杂设计任务）与 **`gpt-6.2-astra`**（轻量/常规审计与快速侦察备选），思考强度默认下限 **`medium`**、上限 **`max`**（支持 `medium` / `high` / `xhigh` / `max`）。
 - **清晰的职责边界与 RACI 决策矩阵**：明确划分 **Antigravity（产品/架构/编排/视觉验收/发布审批）**、**Codex Builder（实现/测试/构建/本地原子提交）** 与 **Codex Auditor（仅限全新 `read-only` / `review` 独立审计与侦察）** 的归属与硬性红线，并内置冲突仲裁机制。
 - **更长范围的自适应定时巡检（`60s–3600s`）**：覆盖 1 分钟至 60 分钟四档监控窗口，配合 `TimerCondition` 事件提前唤醒 —— 任务提前完成或失败时零等待延迟，大型编译、迁移或全仓审计期间避免高频轮询干扰。
 - **Windows / Linux / macOS 跨平台脚本一致能力**：`scripts/dispatch-codex.ps1`（兼容 Windows PowerShell 5.1 与 PowerShell 7+，支持 UTF-8 无 BOM 文本转发、调用方相对路径解析与引号参数透传）与 `scripts/dispatch-codex.sh`（Bash 3.2+，兼容 macOS BSD 与 Linux GNU 工具链）保持完整参数对等。
@@ -20,7 +20,7 @@
 ```mermaid
 flowchart LR
     U[用户] --> AGY[Antigravity / 哈吉米\n规划 / 架构 / 编排 / 视觉验收]
-    AGY -->|规划前侦察 / 交付前 Diff 审查\ngpt-6.2-astra · read-only| AUD[Codex Auditor / 龙龙\n-s read-only]
+    AGY -->|规划前侦察 / 交付前 Diff 审查\n默认 gpt-6.3-astra · 轻量 gpt-6.2-astra · read-only| AUD[Codex Auditor / 龙龙\n-s read-only]
     AUD -->|带 file:line 的证据报告| AGY
     AGY -->|内聚批次 / 多轮 Resume / 截图反馈\ngpt-6.2-sol · workspace-write| BLD[Codex Builder / 龙龙\nexec / resume / --worktree]
     BLD -->|代码改动 + 测试结果 + 本地提交| AGY
@@ -80,7 +80,7 @@ git -C "$HOME/.gemini/config/skills/agy-codex-collab" pull --ff-only
 # 1. 派发 Builder 批次（默认 gpt-6.2-sol、reasoning=high、workspace-write 沙箱）
 pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role builder -Reasoning high -PromptFile "$env:TEMP\agy-scratch\batch1.txt" -WorkDir D:\path\to\repo
 
-# 2. 派发只读 Auditor 审计并将报告输出到仓库外路径（默认 gpt-6.2-astra）
+# 2. 派发只读 Auditor 审计并将报告输出到仓库外路径（默认 gpt-6.3-astra；轻量检查可传 -Model gpt-6.2-astra）
 pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role auditor -Reasoning xhigh -PromptFile "$env:TEMP\agy-scratch\audit.txt" -WorkDir D:\path\to\repo -OutputFile "$env:TEMP\agy-scratch\audit.md"
 
 # 3. 通过显式 session_id 续接活跃 Builder 会话并附带 UI 缺陷截图（按 Session Registry 锁定原模型与思考强度以保跨版本缓存命中）
@@ -98,7 +98,7 @@ pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role builder -PromptFile "$env
 # 1. 派发 Builder 批次（默认 gpt-6.2-sol、reasoning=high、workspace-write 沙箱）
 bash scripts/dispatch-codex.sh --role builder --reasoning high --prompt /tmp/agy-scratch/batch1.txt --workdir /path/to/repo
 
-# 2. 派发只读 Auditor 审计（默认 gpt-6.2-astra）
+# 2. 派发只读 Auditor 审计（默认 gpt-6.3-astra；轻量检查可传 --model gpt-6.2-astra）
 bash scripts/dispatch-codex.sh --role auditor --reasoning xhigh --prompt /tmp/agy-scratch/audit.txt --workdir /path/to/repo --output /tmp/agy-scratch/audit.md
 
 # 3. 通过显式 session_id 续接活跃 Builder 会话并附带截图（按 Session Registry 锁定原模型与思考强度以保跨版本缓存命中）
@@ -113,12 +113,12 @@ bash scripts/dispatch-codex.sh --role builder --prompt /tmp/agy-scratch/batch1.t
 
 ## 可选环境变量
 
-全新 `exec` / `review` 模式下，默认 `builder` 使用 `gpt-6.2-sol`、`auditor` 使用 `gpt-6.2-astra`，思考强度默认 `high`（严格限定在 `medium` / `high` / `xhigh` / `max`）；如需省略 `-m` 改用 `~/.codex/config.toml` 默认模型，可显式传入 `--model default` 或设置 `AGY_CODEX_MODEL=default`。而在 `--resume` 模式下，建议显式传入 Session Registry 记录的原会话 `--model` 与 `--reasoning`（跨 Codex CLI 版本均能稳定保缓存）；若省略，脚本也不再盲目套用默认模型或 `AGY_CODEX_*` 兜底环境变量，而是省略 `-m` / `-c` 让新版 CLI 继承原会话配置。
+全新 `exec` / `review` 模式下，默认 `builder` 使用 `gpt-6.2-sol`、`auditor` 使用 `gpt-6.3-astra`（轻量/常规审计可通过 `--model gpt-6.2-astra` 或 `AGY_CODEX_AUDITOR_MODEL` 显式选用 `gpt-6.2-astra`），思考强度默认 `high`（严格限定在 `medium` / `high` / `xhigh` / `max`）；如需省略 `-m` 改用 `~/.codex/config.toml` 默认模型，可显式传入 `--model default` 或设置 `AGY_CODEX_MODEL=default`。而在 `--resume` 模式下，建议显式传入 Session Registry 记录的原会话 `--model` 与 `--reasoning`（跨 Codex CLI 版本均能稳定保缓存）；若省略，脚本也不再盲目套用默认模型或 `AGY_CODEX_*` 兜底环境变量，而是省略 `-m` / `-c` 让新版 CLI 继承原会话配置。
 
 | 环境变量 | 说明 | 默认值 |
 | --- | --- | --- |
 | `AGY_CODEX_BUILDER_MODEL` | `builder` 角色专用模型 | `gpt-6.2-sol` |
-| `AGY_CODEX_AUDITOR_MODEL` | `auditor` 角色专用模型 | `gpt-6.2-astra` |
+| `AGY_CODEX_AUDITOR_MODEL` | `auditor` 角色专用模型 | `gpt-6.3-astra` |
 | `AGY_CODEX_MODEL` | 全局兜底模型（设为 `default` 可省略 `-m`） | 以上各角色默认模型 |
 | `AGY_CODEX_REASONING` | 思考强度（`medium`/`high`/`xhigh`/`max`） | `high` |
 | `AGY_CODEX_BUILDER_SANDBOX` | Builder 沙箱模式（`workspace-write`/`danger-full-access`/`read-only`） | `workspace-write` |

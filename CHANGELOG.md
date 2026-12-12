@@ -5,6 +5,15 @@ All notable changes to `agy-codex-collab` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-12
+
+### Added
+- **Three-Model Pool with `gpt-6.3-astra`**: Added `gpt-6.3-astra` to the default routing pool alongside `gpt-6.2-sol` and `gpt-6.2-astra`, routing high-complexity/critical audits and design-heavy builds to `gpt-6.3-astra` while retaining `gpt-6.2-astra` for lightweight/routine audits and fast reconnaissance.
+
+### Changed
+- **Upgraded Default Auditor Model to `gpt-6.3-astra`**: Updated `scripts/dispatch-codex.ps1`, `scripts/dispatch-codex.sh`, `SKILL.md`, `references/supervision-and-interaction.md`, `README.md`, and `README.zh-CN.md` so `auditor` defaults to `gpt-6.3-astra` (with `builder` remaining on `gpt-6.2-sol` and `gpt-6.2-astra` selectable via explicit `-Model`/`--model` or `AGY_CODEX_AUDITOR_MODEL`).
+- **Smoke Test Coverage**: Updated `scripts/test-dispatch.ps1` (50 assertions across PowerShell 7+ and Windows PowerShell 5.1) to verify the `gpt-6.3-astra` auditor default and explicit `gpt-6.2-astra` lightweight override.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

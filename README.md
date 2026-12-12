@@ -10,7 +10,7 @@
 ## Why This Skill?
 
 - **Proactive Codex-First & Cache-Aware Reuse (`哈吉米 <-> 龙龙`)**: Engages Codex early for pre-plan codebase reconnaissance, delegates cohesive implementation/test batches by default, reuses active `builder` threads via explicit `--resume <session_id>` (pinning original model & reasoning from the Session Registry to preserve prompt cache hit rate), attaches UI screenshots via `--image`, and cross-checks diffs with `--review`.
-- **Difficulty-Based Model & Reasoning Routing**: Defaults strictly to the latest two-model pool (**`gpt-6.2-sol`** for `builder`, **`gpt-6.2-astra`** for `auditor`) with reasoning effort ranging from **`medium` (floor)** to **`max` (ceiling)** (`medium`, `high`, `xhigh`, `max`).
+- **Difficulty-Based Model & Reasoning Routing**: Routes across the three-model pool (**`gpt-6.2-sol`** for `builder`, **`gpt-6.3-astra`** for default & high/critical `auditor` / deep-reasoning tasks, and **`gpt-6.2-astra`** for lightweight/routine audits and fast recon) with reasoning effort ranging from **`medium` (floor)** to **`max` (ceiling)** (`medium`, `high`, `xhigh`, `max`).
 - **Crystal-Clear Role Separation**: Explicit ownership, RACI decision rights, and hard boundaries between **Antigravity (Lead & Orchestrator)**, **Codex Builder (`workspace-write` / optional `danger-full-access`)**, and **Codex Independent Auditor (fresh `read-only` / `review` only)**.
 - **Long-Horizon Adaptive Supervision (`60s–3600s`)**: Tiered scheduled check-ins from 1 minute up to 60 minutes with reactive early wakeup (`TimerCondition`) — zero latency wasted when jobs finish early, zero busy-polling during massive builds or audits.
 - **Cross-Platform Parity (`Windows`, `Linux`, `macOS`)**: Feature-identical PowerShell (`dispatch-codex.ps1`, compatible with Windows PowerShell 5.1 and PowerShell 7+) and Bash 3.2+ (`dispatch-codex.sh`, designed for macOS BSD and Linux GNU utilities) helpers with UTF-8 (no BOM) prompt forwarding and caller-relative path resolution.
@@ -20,7 +20,7 @@
 ```mermaid
 flowchart LR
     U[User] --> AGY[Antigravity / 哈吉米\nLead, Architect & Verifier]
-    AGY -->|Pre-plan Recon / Diff Review\ngpt-6.2-astra · read-only| AUD[Codex Auditor / 龙龙\n-s read-only]
+    AGY -->|Pre-plan Recon / Diff Review\ngpt-6.3-astra default · gpt-6.2-astra fast · read-only| AUD[Codex Auditor / 龙龙\n-s read-only]
     AUD -->|Evidence Report\nfile:line + severity| AGY
     AGY -->|Cohesive Batch / Resume / Image\ngpt-6.2-sol · workspace-write| BLD[Codex Builder / 龙龙\nexec / resume / --worktree]
     BLD -->|Changed Files + Tests + Local Commit| AGY
@@ -80,7 +80,7 @@ Both `scripts/dispatch-codex.ps1` and `scripts/dispatch-codex.sh` share identica
 # 1. Run a cohesive builder batch (default: gpt-6.2-sol, reasoning=high, sandbox=workspace-write)
 pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role builder -Reasoning high -PromptFile "$env:TEMP\agy-scratch\batch1.txt" -WorkDir D:\path\to\repo
 
-# 2. Run an independent read-only audit (default: gpt-6.2-astra, reasoning=xhigh, external report)
+# 2. Run an independent read-only audit (default: gpt-6.3-astra, reasoning=xhigh, external report; pass -Model gpt-6.2-astra for lightweight checks)
 pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role auditor -Reasoning xhigh -PromptFile "$env:TEMP\agy-scratch\audit.txt" -WorkDir D:\path\to\repo -OutputFile "$env:TEMP\agy-scratch\audit.md"
 
 # 3. Resume an active builder session by explicit session_id with a UI screenshot (pin original model & reasoning from Session Registry for deterministic cache hits)
@@ -98,7 +98,7 @@ pwsh -NoProfile -File scripts/dispatch-codex.ps1 -Role builder -PromptFile "$env
 # 1. Run a cohesive builder batch (default: gpt-6.2-sol, reasoning=high, sandbox=workspace-write)
 bash scripts/dispatch-codex.sh --role builder --reasoning high --prompt /tmp/agy-scratch/batch1.txt --workdir /path/to/repo
 
-# 2. Run an independent read-only audit (default: gpt-6.2-astra, reasoning=xhigh, external report)
+# 2. Run an independent read-only audit (default: gpt-6.3-astra, reasoning=xhigh, external report; pass --model gpt-6.2-astra for lightweight checks)
 bash scripts/dispatch-codex.sh --role auditor --reasoning xhigh --prompt /tmp/agy-scratch/audit.txt --workdir /path/to/repo --output /tmp/agy-scratch/audit.md
 
 # 3. Resume an active builder session by explicit session_id with a UI screenshot (pin original model & reasoning from Session Registry for deterministic cache hits)
@@ -113,12 +113,12 @@ bash scripts/dispatch-codex.sh --role builder --prompt /tmp/agy-scratch/batch1.t
 
 ## Configuration (Optional Environment Variables)
 
-By default (for new `exec` and `review` runs), `builder` uses `gpt-6.2-sol`, `auditor` uses `gpt-6.2-astra`, and reasoning effort defaults to `high` (validated in `medium|high|xhigh|max`). Pass `default` to `--model` / `AGY_CODEX_MODEL` if you want to omit `-m` and inherit `~/.codex/config.toml`. In `--resume` mode, pin the original session's `--model` and `--reasoning` from your Session Registry for deterministic cache hits across all Codex CLI versions; if omitted, both scripts leave `-m` and `-c model_reasoning_effort=...` unset (ignoring `AGY_CODEX_*` fallbacks) rather than injecting default overrides.
+By default (for new `exec` and `review` runs), `builder` uses `gpt-6.2-sol`, `auditor` uses `gpt-6.3-astra` (with `gpt-6.2-astra` available via `--model gpt-6.2-astra` / `AGY_CODEX_AUDITOR_MODEL` for lightweight/routine audits), and reasoning effort defaults to `high` (validated in `medium|high|xhigh|max`). Pass `default` to `--model` / `AGY_CODEX_MODEL` if you want to omit `-m` and inherit `~/.codex/config.toml`. In `--resume` mode, pin the original session's `--model` and `--reasoning` from your Session Registry for deterministic cache hits across all Codex CLI versions; if omitted, both scripts leave `-m` and `-c model_reasoning_effort=...` unset (ignoring `AGY_CODEX_*` fallbacks) rather than injecting default overrides.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `AGY_CODEX_BUILDER_MODEL` | Model override for `builder` role | `gpt-6.2-sol` |
-| `AGY_CODEX_AUDITOR_MODEL` | Model override for `auditor` role | `gpt-6.2-astra` |
+| `AGY_CODEX_AUDITOR_MODEL` | Model override for `auditor` role | `gpt-6.3-astra` |
 | `AGY_CODEX_MODEL` | Global fallback model for both roles (use `default` to omit `-m`) | Role default above |
 | `AGY_CODEX_REASONING` | Reasoning effort (`medium`, `high`, `xhigh`, `max`) | `high` |
 | `AGY_CODEX_BUILDER_SANDBOX` | Builder sandbox (`workspace-write`, `danger-full-access`, `read-only`) | `workspace-write` |

@@ -9,8 +9,8 @@ This playbook defines **how Antigravity (`哈吉米`) actively collaborates with
 ### Addressing Convention
 - In every prompt, follow-up, and handoff note sent to Codex, Antigravity refers to itself as **`哈吉米`** and addresses Codex as **`龙龙`** (e.g., `龙龙，我是哈吉米……`).
 
-### Model & Reasoning Selection (`gpt-6.2-sol` / `gpt-6.2-astra`, `medium`–`max`)
-- **Default model pool**: strictly **`gpt-6.2-sol`** (default for `builder`) and **`gpt-6.2-astra`** (default for `auditor`).
+### Model & Reasoning Selection (`gpt-6.2-sol` / `gpt-6.2-astra` / `gpt-6.3-astra`, `medium`–`max`)
+- **Default model pool**: three-model pool — **`gpt-6.2-sol`** (default for `builder`), **`gpt-6.3-astra`** (default for `auditor`, plus design-heavy/deep-reasoning builds and high/critical audits), and **`gpt-6.2-astra`** (lightweight/routine audits, fast recon, or cost-efficient standard checks via `-Model gpt-6.2-astra` / `--model gpt-6.2-astra`).
 - **Reasoning floor & ceiling**: never dispatch below **`medium`**; escalate smoothly up to **`max`** based on difficulty:
   - **`medium`**: small fixes, targeted doc/test updates, quick recon, fast diff reviews.
   - **`high`** (default): standard feature batches, regression suites, multi-file refactors, focused module audits.
@@ -26,12 +26,12 @@ Do not treat 龙龙 as a passive, single-shot code generator. Engage 龙龙 proa
 
 ### Pattern 1 — Pre-Plan Reconnaissance (Consult Before Planning)
 - **When**: Unfamiliar repository, large multi-module change, risky migration, or hidden blast radius.
-- **Action**: Dispatch a fresh read-only `auditor` run ([Template F](./prompt-templates.md#template-f--pre-plan-read-only-reconnaissance-auditor)) before finalizing the plan (`gpt-6.2-astra` or `gpt-6.2-sol`, `medium`–`high`).
+- **Action**: Dispatch a fresh read-only `auditor` run ([Template F](./prompt-templates.md#template-f--pre-plan-read-only-reconnaissance-auditor)) before finalizing the plan (`gpt-6.3-astra` default for complex repos, or `gpt-6.2-astra` / `gpt-6.2-sol` for quick lightweight recon, `medium`–`high`).
 - **Payoff**: Prevents 哈吉米 from planning against stale assumptions, missed call sites, or broken build scripts.
 
 ### Pattern 2 — Cohesive Builder Batches (Default Execution Path)
 - **When**: Any concrete implementation, bug fix, test suite, refactor, or doc update with clear acceptance criteria.
-- **Action**: Dispatch a `builder` run ([Template A](./prompt-templates.md#template-a--cohesive-implementation-or-fix-batch-builder)) owning code + tests + checks + atomic local commit (`gpt-6.2-sol`, `medium`–`max` by difficulty).
+- **Action**: Dispatch a `builder` run ([Template A](./prompt-templates.md#template-a--cohesive-implementation-or-fix-batch-builder)) owning code + tests + checks + atomic local commit (`gpt-6.2-sol` default, or `gpt-6.3-astra` for design-heavy/deep-reasoning builds, `medium`–`max` by difficulty).
 - **Payoff**: Frees 哈吉米 to focus on architecture, user alignment, and verification rather than line-by-line editing.
 
 ### Pattern 3 — Cache-Aware Multi-Turn Builder Session Reuse (`resume`)
@@ -44,7 +44,7 @@ Do not treat 龙龙 as a passive, single-shot code generator. Engage 龙龙 proa
   - The next cohesive sub-batch targets the **same subsystem and branch** while the session is still warm (within sliding cache TTL, typically ~5–30 min) and under the rotation budget (~5–8 substantial build turns).
 - **When to Start Fresh (`exec`) Instead**:
   - Any `auditor` or `review` run (**mandatory security & independence rule** — `--resume` is rejected for `auditor` because `codex exec resume` cannot re-enforce `-s read-only`, and sharing builder history creates confirmation bias).
-  - A **model switch** is needed (`gpt-6.2-sol` <-> `gpt-6.2-astra`, since prompt cache is per-model).
+  - A **model switch** is needed (`gpt-6.2-sol` <-> `gpt-6.2-astra` <-> `gpt-6.3-astra`, since prompt cache is per-model).
   - Moving to an **unrelated subsystem**, switching Git branches, or after major external edits that invalidate previously cached file contents.
   - The session is **cold** (idle past TTL) with a new scope, hit heavy compaction / >5–8 substantial turns, or looped on failed debugging dead-ends.
 - **Mandatory Session Registry (Avoid `--last` Collisions)**:

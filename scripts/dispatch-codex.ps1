@@ -194,7 +194,7 @@ foreach ($imgItem in $Image) {
 # Resolve model:
 # - In resume mode: omit -m by default so codex exec resume inherits the original session's model
 #   and preserves prompt cache affinity; only forward -m when -Model is explicitly specified.
-# - In exec/review modes: explicit flag -> role env -> global env -> built-in pool (gpt-6.2-sol / gpt-6.2-astra)
+# - In exec/review modes: explicit flag -> role env -> global env -> built-in pool (builder=gpt-6.2-sol, auditor=gpt-6.3-astra; gpt-6.2-astra via explicit override)
 #   Pass 'default' explicitly to omit -m and use ~/.codex/config.toml.
 $inheritModel = $false
 $resolvedModel = $Model
@@ -209,7 +209,7 @@ if ($mode -eq 'resume' -and -not $resolvedModel) {
     } elseif ($env:AGY_CODEX_MODEL) {
         $resolvedModel = $env:AGY_CODEX_MODEL
     } elseif ($Role -eq 'auditor') {
-        $resolvedModel = 'gpt-6.2-astra'
+        $resolvedModel = 'gpt-6.3-astra'
     } else {
         $resolvedModel = 'gpt-6.2-sol'
     }

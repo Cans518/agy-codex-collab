@@ -3,9 +3,9 @@ name: agy-codex-collab
 description: >-
   Cross-platform (Windows, Linux, macOS), stack-agnostic playbook for proactive
   collaboration between Antigravity (哈吉米) and Codex CLI (龙龙). Enforces strict
-  role boundaries, difficulty-based model/reasoning routing (gpt-6.2-sol and
-  gpt-6.2-astra, medium to max), cache-aware multi-turn session reuse (resume)
-  and diff review, long-horizon adaptive supervision (60s-3600s), and
+  role boundaries, difficulty-based model/reasoning routing (gpt-6.2-sol,
+  gpt-6.2-astra, and gpt-6.3-astra, medium to max), cache-aware multi-turn session
+  reuse (resume) and diff review, long-horizon adaptive supervision (60s-3600s), and
   independent read-only audits. Use proactively for multi-phase engineering,
   feature delivery, debugging, migrations, test authoring, UI/visual
   verification, deep codebase audits, or behavior-preserving refactoring.
@@ -33,16 +33,16 @@ Do **not** wait for the user to ask to invoke Codex. Whenever this skill is acti
 
 ## 2. Difficulty-Based Model & Reasoning Routing
 
-By default, dispatch **only** the two latest models — **`gpt-6.2-sol`** and **`gpt-6.2-astra`** — and choose model + reasoning effort dynamically by task difficulty and role. Default reasoning effort spans from **`medium` (floor)** to **`max` (ceiling)** (`medium`, `high`, `xhigh`, `max`).
+By default, dispatch from the three-model pool — **`gpt-6.2-sol`**, **`gpt-6.2-astra`**, and **`gpt-6.3-astra`** — and choose model + reasoning effort dynamically by task difficulty and role. Default reasoning effort spans from **`medium` (floor)** to **`max` (ceiling)** (`medium`, `high`, `xhigh`, `max`).
 
 | Task Difficulty | Typical Workload | Model Selection (Default Pool) | Reasoning Effort |
 | --- | --- | --- | --- |
-| **Low–Standard (简单/常规)** | Small bug fix, focused doc/test update, quick pre-plan recon, fast diff review | `gpt-6.2-sol` (Builder / fast recon) · `gpt-6.2-astra` (Auditor) | `medium` (floor) |
-| **Standard Engineering (中等/标准)** | Cohesive feature batch, regression suite, multi-file refactor, standard module audit | `gpt-6.2-sol` (Builder) · `gpt-6.2-astra` (Auditor) | `high` (default) |
-| **High Complexity (高难/深水区)** | Cross-module architecture refactor, concurrency/race debugging, multi-dimension security/perf audit | `gpt-6.2-sol` (heavy Builder) or `gpt-6.2-astra` (design-heavy Builder / Auditor) | `xhigh` |
-| **Critical / Extreme (极难/里程碑)** | Core protocol/crypto/numerical invariants, repo-wide architecture blueprint, release-blocking root-cause or final audit | `gpt-6.2-astra` (Auditor / deep reasoning) · `gpt-6.2-sol` (critical Builder) | `max` (ceiling) |
+| **Low–Standard (简单/常规)** | Small bug fix, focused doc/test update, quick pre-plan recon, fast diff review | `gpt-6.2-sol` (Builder / fast recon) · `gpt-6.2-astra` (lightweight Auditor / fast review) | `medium` (floor) |
+| **Standard Engineering (中等/标准)** | Cohesive feature batch, regression suite, multi-file refactor, standard module audit | `gpt-6.2-sol` (Builder) · `gpt-6.3-astra` (default Auditor) or `gpt-6.2-astra` (routine Auditor) | `high` (default) |
+| **High Complexity (高难/深水区)** | Cross-module architecture refactor, concurrency/race debugging, multi-dimension security/perf audit | `gpt-6.2-sol` (heavy Builder) or `gpt-6.3-astra` (design-heavy Builder / Auditor) | `xhigh` |
+| **Critical / Extreme (极难/里程碑)** | Core protocol/crypto/numerical invariants, repo-wide architecture blueprint, release-blocking root-cause or final audit | `gpt-6.3-astra` (Auditor / deep reasoning / critical design) · `gpt-6.2-sol` (critical Builder) | `max` (ceiling) |
 
-> **Overrides & Resume Pinning**: For **new `exec` / `review` runs**, both scripts default to `gpt-6.2-sol` (`builder`) and `gpt-6.2-astra` (`auditor`) with reasoning `high` (validated strictly in `medium|high|xhigh|max`), overridable via `-Model`/`--model`, `-Reasoning`/`--reasoning`, or `AGY_CODEX_*` env vars (`AGY_CODEX_BUILDER_MODEL`, `AGY_CODEX_AUDITOR_MODEL`, `AGY_CODEX_MODEL`, `AGY_CODEX_REASONING`, `AGY_CODEX_BUILDER_SANDBOX`). For **`resume` runs**, pin the **exact original** `-Model` and `-Reasoning` from your Session Registry so every Codex CLI version preserves the prompt prefix deterministically; if omitted, the scripts avoid injecting default/env overrides and let Codex CLI inherit from the session rollout.
+> **Overrides & Resume Pinning**: For **new `exec` / `review` runs**, both scripts default to `gpt-6.2-sol` (`builder`) and `gpt-6.3-astra` (`auditor`) with reasoning `high` (validated strictly in `medium|high|xhigh|max`), overridable via `-Model`/`--model` (e.g., `-Model gpt-6.2-astra` for lightweight/fast recon or routine audits), `-Reasoning`/`--reasoning`, or `AGY_CODEX_*` env vars (`AGY_CODEX_BUILDER_MODEL`, `AGY_CODEX_AUDITOR_MODEL`, `AGY_CODEX_MODEL`, `AGY_CODEX_REASONING`, `AGY_CODEX_BUILDER_SANDBOX`). For **`resume` runs**, pin the **exact original** `-Model` and `-Reasoning` from your Session Registry so every Codex CLI version preserves the prompt prefix deterministically; if omitted, the scripts avoid injecting default/env overrides and let Codex CLI inherit from the session rollout.
 
 ## 3. Cache-Aware Session Reuse (`resume`) Rules
 
@@ -54,7 +54,7 @@ Prompt caching matches an **exact token prefix from token 0** (system prompt, to
    - Capture every new `builder` thread's UUID from its output (`session id: <uuid>` on stderr, or `thread_id` in `--json` output) and keep a compact **Session Registry** in 哈吉米's working notes (`thread_key -> {session_id, model, reasoning, workdir, branch, scope, last_active_at, turn_count}`).
    - Always pass `-Resume <session_id>` / `--resume <session_id>`. **Never** use `last` if any `auditor`, `review`, or parallel Codex run executed in the same `WorkDir` since the builder's last turn (`--last` picks the newest session in that directory, which would hijack the wrong thread and bust cache).
 2. **Lock Model & Reasoning Baseline (Prefix Stability)**:
-   - **Never switch models on `resume`**: Prompt cache is strictly model-scoped; switching between `gpt-6.2-sol` and `gpt-6.2-astra` causes an immediate 100% cache miss.
+   - **Never switch models on `resume`**: Prompt cache is strictly model-scoped; switching between any models in the pool (`gpt-6.2-sol` / `gpt-6.2-astra` / `gpt-6.3-astra`) causes an immediate 100% cache miss.
    - **Pin the exact original `-Model` and `-Reasoning` from your Session Registry**: Always pass the resumed session's recorded model and reasoning effort explicitly (do not casually downgrade `high -> medium` on routine follow-ups, and do not rely blindly on omitted flags because some Codex CLI versions reload `~/.codex/config.toml` when `-m`/`-c` are omitted). Only change `-Reasoning` when task difficulty genuinely shifts; if a model switch is required, start a fresh session instead. (When `-Model`/`-Reasoning` are omitted manually, `dispatch-codex.*` leaves `-m`/`-c` unset rather than injecting role/env defaults so modern CLIs can inherit the rollout baseline.)
 3. **Send Delta-Only Follow-Up Prompts**:
    - Do **not** re-paste unchanged background specs, architecture summaries, or files that 龙龙 already read in Turn 1. Keep `resume` prompts strictly incremental: new failures, audit finding IDs, attached screenshots (`--image`), updated constraints/rulings, and verification commands.
@@ -73,7 +73,7 @@ Prompt caching matches an **exact token prefix from token 0** (system prompt, to
 | Escalation ruling after `BLOCKED` invariant/requirement question | **`resume <session_id>`** | Continues exact in-flight reasoning without re-discovering context. |
 | Next cohesive sub-batch in the **same subsystem & branch** within warm TTL | **`resume <session_id>`** | High prefix hit rate across closely coupled implementation phases. |
 | Independent code audit, recon, or closing diff review (`auditor` / `review`) | **Fresh `exec` / `review`** (`-s read-only`) | Mandatory security (`read-only`) + zero confirmation bias. |
-| Model switch needed (`gpt-6.2-sol` <-> `gpt-6.2-astra`) | **Fresh `exec`** | Prompt cache is per-model; resuming pays full uncached input cost on old history. |
+| Model switch needed (`gpt-6.2-sol` <-> `gpt-6.2-astra` <-> `gpt-6.3-astra`) | **Fresh `exec`** | Prompt cache is per-model; resuming pays full uncached input cost on old history. |
 | Unrelated subsystem, switched Git branch, or large external edits | **Fresh `exec`** | Cached file contents are stale/irrelevant and risk stale-line edits. |
 | Cold idle session (past TTL) + new scope, >5–8 heavy turns, or derailed loop | **Fresh `exec`** | Prevents context rot, anchoring bias, and uncached token bloat. |
 
@@ -84,8 +84,8 @@ Prompt caching matches an **exact token prefix from token 0** (system prompt, to
 | Role | Executor | Default Profile | Exclusive Ownership | Hard Boundaries (NEVER Do) |
 | --- | --- | --- | --- | --- |
 | **Lead & Orchestrator (`哈吉米`)** | Antigravity | Active session | User alignment (`ask_question`), scope & non-goals, architectural trade-offs, interface contracts, difficulty routing & batch planning, visual/UI/UX/copy inspection (`read_file` on screenshots), audit triage & conflict arbitration, final sign-off, remote push/publish (with user consent). | Bulk coding, repetitive test authoring, mechanical multi-file refactors, or claiming to be an "independent" auditor of its own edits. |
-| **Recon & Independent Auditor (`龙龙 · Auditor`)** | Codex CLI (`auditor`) | `gpt-6.2-astra`, `medium`–`max`, `-s read-only` (fresh `exec` or `review` only) | Zero-modification codebase recon, dependency/test discovery, correctness/concurrency/security/performance/hygiene audits, architecture/naming blueprints, and post-change diff reviews (`review`). | **Zero repository writes.** Never run `--resume` or `--worktree` under `auditor` (always fresh read-only sessions). No speculative claims without `file:line` or command evidence. Never write audit reports inside the repo unless explicitly archived. |
-| **Builder (`龙龙 · Builder`)** | Codex CLI (`builder`) | `gpt-6.2-sol`, `medium`–`max`, `-s workspace-write` (or `danger-full-access` when explicitly required) | End-to-end feature delivery, bug fixes, migrations, regression/unit/integration tests, builds/lint/typecheck, refactoring batches, doc sync, and local atomic commits within approved scope. | Never alter locked invariants/public contracts without escalating. Never weaken assertions or tolerances. Never push to remotes, publish releases, or modify global machine state without explicit approval. |
+| **Recon & Independent Auditor (`龙龙 · Auditor`)** | Codex CLI (`auditor`) | `gpt-6.3-astra` (default; `gpt-6.2-astra` for lightweight/fast recon or reviews), `medium`–`max`, `-s read-only` (fresh `exec` or `review` only) | Zero-modification codebase recon, dependency/test discovery, correctness/concurrency/security/performance/hygiene audits, architecture/naming blueprints, and post-change diff reviews (`review`). | **Zero repository writes.** Never run `--resume` or `--worktree` under `auditor` (always fresh read-only sessions). No speculative claims without `file:line` or command evidence. Never write audit reports inside the repo unless explicitly archived. |
+| **Builder (`龙龙 · Builder`)** | Codex CLI (`builder`) | `gpt-6.2-sol` (default; `gpt-6.3-astra` for design-heavy/deep-reasoning builds), `medium`–`max`, `-s workspace-write` (or `danger-full-access` when explicitly required) | End-to-end feature delivery, bug fixes, migrations, regression/unit/integration tests, builds/lint/typecheck, refactoring batches, doc sync, and local atomic commits within approved scope. | Never alter locked invariants/public contracts without escalating. Never weaken assertions or tolerances. Never push to remotes, publish releases, or modify global machine state without explicit approval. |
 
 ### Decision Rights Matrix (RACI)
 
@@ -115,7 +115,7 @@ Prompt caching matches an **exact token prefix from token 0** (system prompt, to
    - Before major migrations, audits, or structural refactors, verify automated tests exist and pass 100% ([Template E](./references/prompt-templates.md#template-e--regression--golden-oracle-test-suite-builder)).
    - Treat this suite as a non-negotiable gate for every subsequent batch.
 3. **Dispatch Cohesive Batches (Cross-Platform)**
-   - Select model (`gpt-6.2-sol` / `gpt-6.2-astra`) and reasoning (`medium` / `high` / `xhigh` / `max`) from Section 2 based on task difficulty.
+   - Select model (`gpt-6.2-sol` / `gpt-6.2-astra` / `gpt-6.3-astra`) and reasoning (`medium` / `high` / `xhigh` / `max`) from Section 2 based on task difficulty.
    - Bundle **implementation + focused tests + lint/typecheck/build + verification + atomic local commit** into one cohesive builder run per milestone.
    - **Working-tree exclusivity**: Never run two write-enabled builders concurrently in the same checkout. For genuinely independent parallel write tasks, pass `-Worktree` / `--worktree` (new `builder` runs only) so each builder operates in an isolated Git worktree, then integrate sequentially.
    - Launch via OS-appropriate helper:

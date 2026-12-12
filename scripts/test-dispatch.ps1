@@ -116,14 +116,19 @@ try {
         $expectedOutFile = [System.IO.Path]::GetFullPath((Join-Path $callerDir 'out/result.md'))
         Assert-True ($r1.Output.Contains("OUTPUT_FILE=$expectedOutFile")) 'Relative OutputFile resolves against caller CWD before cd'
 
-        # 2. Auditor default dry-run (gpt-6.2-astra, read-only, max reasoning)
+        # 2. Auditor default dry-run (gpt-6.3-astra, read-only, max reasoning) & explicit lightweight override (gpt-6.2-astra)
         $r2 = Invoke-Dispatcher @('-Role', 'auditor', '-Reasoning', 'max', '-PromptFile', 'prompt.txt', '-WorkDir', $workDir, '-OutputSchema', 'schema.json', '-Json', '-DryRun')
         Assert-True ($r2.ExitCode -eq 0) 'Auditor max dry-run exits 0'
-        Assert-True ($r2.Output -match '-m gpt-6\.2-astra') 'Auditor defaults to gpt-6.2-astra'
+        Assert-True ($r2.Output -match '-m gpt-6\.3-astra') 'Auditor defaults to gpt-6.3-astra'
         Assert-True ($r2.Output -match '-c model_reasoning_effort=max') 'Auditor forwards reasoning=max'
         Assert-True ($r2.Output -match '-s read-only') 'Auditor enforces read-only sandbox'
         Assert-True ($r2.Output -match '--json') 'Auditor forwards --json'
         Assert-True ($r2.Output -match '--output-schema') 'Auditor forwards --output-schema in exec mode'
+
+        $r2b = Invoke-Dispatcher @('-Role', 'auditor', '-Model', 'gpt-6.2-astra', '-Reasoning', 'medium', '-PromptFile', 'prompt.txt', '-WorkDir', $workDir, '-DryRun')
+        Assert-True ($r2b.ExitCode -eq 0) 'Auditor lightweight gpt-6.2-astra override exits 0'
+        Assert-True ($r2b.Output -match '-m gpt-6\.2-astra') 'Auditor forwards explicit gpt-6.2-astra override'
+        Assert-True ($r2b.Output -match '-c model_reasoning_effort=medium') 'Auditor forwards reasoning=medium'
 
         # 3. Reasoning floor/validation parity (reject low and invalid env var)
         $r3a = Invoke-Dispatcher @('-Role', 'builder', '-Reasoning', 'low', '-PromptFile', 'prompt.txt', '-WorkDir', $workDir, '-DryRun')
