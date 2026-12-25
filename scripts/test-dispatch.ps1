@@ -106,12 +106,12 @@ try {
 
     Push-Location -LiteralPath $callerDir
     try {
-        # 1. Default builder dry-run (gpt-6.2-sol, reasoning=high, workspace-write, caller-relative OutputFile)
+        # 1. Default builder dry-run (gpt-6.3-astra, reasoning=medium, workspace-write, caller-relative OutputFile)
         $r1 = Invoke-Dispatcher @('-Role', 'builder', '-PromptFile', 'prompt.txt', '-WorkDir', $workDir, '-OutputFile', 'out/result.md', '-DryRun')
         Assert-True ($r1.ExitCode -eq 0) 'Builder default dry-run exits 0'
         Assert-True ($r1.Output -match 'MODE=exec') 'Builder mode is exec'
-        Assert-True ($r1.Output -match '-m gpt-6\.2-sol') 'Builder defaults to gpt-6.2-sol'
-        Assert-True ($r1.Output -match '-c model_reasoning_effort=high') 'Builder defaults to reasoning=high'
+        Assert-True ($r1.Output -match '-m gpt-6\.3-astra') 'Builder defaults to gpt-6.3-astra'
+        Assert-True ($r1.Output -match '-c model_reasoning_effort=medium') 'Builder defaults to reasoning=medium'
         Assert-True ($r1.Output -match '-s workspace-write') 'Builder defaults to workspace-write sandbox'
         $expectedOutFile = [System.IO.Path]::GetFullPath((Join-Path $callerDir 'out/result.md'))
         Assert-True ($r1.Output.Contains("OUTPUT_FILE=$expectedOutFile")) 'Relative OutputFile resolves against caller CWD before cd'

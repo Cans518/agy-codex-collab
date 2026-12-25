@@ -7,13 +7,13 @@ stdin text forwarding.
 Compatible with Windows PowerShell 5.1 (powershell.exe) and PowerShell 7+ (pwsh).
 
 .EXAMPLE
-pwsh -NoProfile -File dispatch-codex.ps1 -Role builder -Reasoning high -PromptFile "$env:TEMP\agy-scratch\batch1.txt" -WorkDir D:\path\to\repo
+pwsh -NoProfile -File dispatch-codex.ps1 -Role builder -PromptFile "$env:TEMP\agy-scratch\batch1.txt" -WorkDir D:\path\to\repo
 
 .EXAMPLE
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File dispatch-codex.ps1 -Role auditor -Reasoning xhigh -PromptFile "$env:TEMP\agy-scratch\audit.txt" -WorkDir D:\path\to\repo -OutputFile "$env:TEMP\agy-scratch\audit.md"
 
 .EXAMPLE
-pwsh -NoProfile -File dispatch-codex.ps1 -Role builder -Resume <session_id> -Model gpt-6.2-sol -Reasoning high -PromptFile "$env:TEMP\agy-scratch\followup.txt" -WorkDir D:\path\to\repo -Image "$env:TEMP\agy-scratch\ui-bug.png"
+pwsh -NoProfile -File dispatch-codex.ps1 -Role builder -Resume <session_id> -Model gpt-6.3-astra -Reasoning medium -PromptFile "$env:TEMP\agy-scratch\followup.txt" -WorkDir D:\path\to\repo -Image "$env:TEMP\agy-scratch\ui-bug.png"
 
 .EXAMPLE
 pwsh -NoProfile -File dispatch-codex.ps1 -Role auditor -Review -Base main -Reasoning high -WorkDir D:\path\to\repo -OutputFile "$env:TEMP\agy-scratch\review.md"
@@ -194,7 +194,7 @@ foreach ($imgItem in $Image) {
 # Resolve model:
 # - In resume mode: omit -m by default so codex exec resume inherits the original session's model
 #   and preserves prompt cache affinity; only forward -m when -Model is explicitly specified.
-# - In exec/review modes: explicit flag -> role env -> global env -> built-in pool (builder=gpt-6.2-sol, auditor=gpt-6.3-astra; gpt-6.2-astra via explicit override)
+# - In exec/review modes: explicit flag -> role env -> global env -> built-in pool (builder=gpt-6.3-astra, auditor=gpt-6.3-astra; gpt-6.2-sol / gpt-6.2-astra via explicit override)
 #   Pass 'default' explicitly to omit -m and use ~/.codex/config.toml.
 $inheritModel = $false
 $resolvedModel = $Model
@@ -211,7 +211,7 @@ if ($mode -eq 'resume' -and -not $resolvedModel) {
     } elseif ($Role -eq 'auditor') {
         $resolvedModel = 'gpt-6.3-astra'
     } else {
-        $resolvedModel = 'gpt-6.2-sol'
+        $resolvedModel = 'gpt-6.3-astra'
     }
 }
 
@@ -227,6 +227,8 @@ if ($mode -eq 'resume' -and -not $resolvedReasoning) {
     if (-not $resolvedReasoning) {
         if ($env:AGY_CODEX_REASONING) {
             $resolvedReasoning = $env:AGY_CODEX_REASONING
+        } elseif ($Role -eq 'builder') {
+            $resolvedReasoning = 'medium'
         } else {
             $resolvedReasoning = 'high'
         }

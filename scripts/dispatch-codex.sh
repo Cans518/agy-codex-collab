@@ -23,8 +23,8 @@ Common options:
   --prompt <file>                UTF-8 prompt file piped via stdin
   --output <file>                Write final agent message to an external path
   --output-schema <file>         JSON Schema file constraining final output (exec & resume modes only)
-  --model <name>                 Model override (exec/review defaults: builder=gpt-6.2-sol, auditor=gpt-6.3-astra; gpt-6.2-astra available via override; resume inherits original session model unless explicitly set; 'default' omits -m)
-  --reasoning <level>            medium|high|xhigh|max (exec/review default: high via AGY_CODEX_REASONING; resume inherits original session reasoning unless explicitly set)
+  --model <name>                 Model override (exec/review defaults: builder=gpt-6.3-astra, auditor=gpt-6.3-astra; gpt-6.2-sol / gpt-6.2-astra available via override; resume inherits original session model unless explicitly set; 'default' omits -m)
+  --reasoning <level>            medium|high|xhigh|max (exec/review defaults: builder=medium, auditor=high, overridable via AGY_CODEX_REASONING; resume inherits original session reasoning unless explicitly set)
   --sandbox <mode>               read-only|workspace-write|danger-full-access (env: AGY_CODEX_BUILDER_SANDBOX)
   --profile <name>               Codex config profile (new exec mode only)
   --worktree                     Run in a new managed Git worktree (new builder runs only)
@@ -229,7 +229,7 @@ fi
 # Resolve model:
 # - In resume mode: omit -m by default so codex exec resume inherits the original session's model
 #   and preserves prompt cache affinity; only forward -m when --model is explicitly specified.
-# - In exec/review modes: explicit flag -> role env -> global env -> built-in pool (builder=gpt-6.2-sol, auditor=gpt-6.3-astra; gpt-6.2-astra via explicit override)
+# - In exec/review modes: explicit flag -> role env -> global env -> built-in pool (builder=gpt-6.3-astra, auditor=gpt-6.3-astra; gpt-6.2-sol / gpt-6.2-astra via explicit override)
 #   Pass 'default' explicitly to omit -m and use ~/.codex/config.toml.
 INHERIT_MODEL=0
 if [[ "$MODE" == "resume" && -z "$MODEL" ]]; then
@@ -245,7 +245,7 @@ elif [[ -z "$MODEL" ]]; then
   elif [[ "$ROLE" == "auditor" ]]; then
     MODEL="gpt-6.3-astra"
   else
-    MODEL="gpt-6.2-sol"
+    MODEL="gpt-6.3-astra"
   fi
 fi
 
@@ -260,6 +260,8 @@ else
   if [[ -z "$REASONING" ]]; then
     if [[ -n "${AGY_CODEX_REASONING:-}" ]]; then
       REASONING="$AGY_CODEX_REASONING"
+    elif [[ "$ROLE" == "builder" ]]; then
+      REASONING="medium"
     else
       REASONING="high"
     fi

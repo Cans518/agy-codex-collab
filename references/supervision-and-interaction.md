@@ -10,10 +10,10 @@ This playbook defines **how Antigravity (`哈吉米`) actively collaborates with
 - In every prompt, follow-up, and handoff note sent to Codex, Antigravity refers to itself as **`哈吉米`** and addresses Codex as **`龙龙`** (e.g., `龙龙，我是哈吉米……`).
 
 ### Model & Reasoning Selection (`gpt-6.2-sol` / `gpt-6.2-astra` / `gpt-6.3-astra`, `medium`–`max`)
-- **Default model pool**: three-model pool — **`gpt-6.2-sol`** (default for `builder`), **`gpt-6.3-astra`** (default for `auditor`, plus design-heavy/deep-reasoning builds and high/critical audits), and **`gpt-6.2-astra`** (lightweight/routine audits, fast recon, or cost-efficient standard checks via `-Model gpt-6.2-astra` / `--model gpt-6.2-astra`).
+- **Default model pool**: three-model pool — **`gpt-6.3-astra`** (default for both `builder` at `medium` reasoning and `auditor` at `high` reasoning, plus high/critical tasks), **`gpt-6.2-sol`** (optional `builder` override via `-Model gpt-6.2-sol`), and **`gpt-6.2-astra`** (lightweight/routine audits, fast recon, or cost-efficient standard checks via `-Model gpt-6.2-astra` / `--model gpt-6.2-astra`).
 - **Reasoning floor & ceiling**: never dispatch below **`medium`**; escalate smoothly up to **`max`** based on difficulty:
-  - **`medium`**: small fixes, targeted doc/test updates, quick recon, fast diff reviews.
-  - **`high`** (default): standard feature batches, regression suites, multi-file refactors, focused module audits.
+  - **`medium`** (`builder` default): routine/cohesive feature batches, bug fixes, targeted doc/test updates, quick recon, fast diff reviews.
+  - **`high`** (`auditor` default): complex feature batches, regression suites, multi-file refactors, focused module audits.
   - **`xhigh`**: cross-module architectural refactors, concurrency/race root-cause debugging, multi-dimension security/performance audits.
   - **`max`**: critical protocol/crypto/numerical invariants, repo-wide architecture blueprints, release-blocking audits or hard root-cause investigations.
 - **Resume baseline pinning**: On `--resume`, always pass the **exact original** `-Model` and `-Reasoning` recorded in your Session Registry so every Codex CLI version preserves the prompt cache prefix (instead of casually downgrading `high -> medium` or risking `config.toml` fallback on omitted flags). Only change `-Reasoning` when difficulty genuinely shifts; if a model switch is required, start a fresh session instead. (If flags are omitted manually, `dispatch-codex.*` avoids injecting role/env defaults so modern CLIs can inherit rollout state.)
@@ -31,7 +31,7 @@ Do not treat 龙龙 as a passive, single-shot code generator. Engage 龙龙 proa
 
 ### Pattern 2 — Cohesive Builder Batches (Default Execution Path)
 - **When**: Any concrete implementation, bug fix, test suite, refactor, or doc update with clear acceptance criteria.
-- **Action**: Dispatch a `builder` run ([Template A](./prompt-templates.md#template-a--cohesive-implementation-or-fix-batch-builder)) owning code + tests + checks + atomic local commit (`gpt-6.2-sol` default, or `gpt-6.3-astra` for design-heavy/deep-reasoning builds, `medium`–`max` by difficulty).
+- **Action**: Dispatch a `builder` run ([Template A](./prompt-templates.md#template-a--cohesive-implementation-or-fix-batch-builder)) owning code + tests + checks + atomic local commit (`gpt-6.3-astra` default at `medium` reasoning, escalating to `high`/`xhigh`/`max` by difficulty; `gpt-6.2-sol` optional override).
 - **Payoff**: Frees 哈吉米 to focus on architecture, user alignment, and verification rather than line-by-line editing.
 
 ### Pattern 3 — Cache-Aware Multi-Turn Builder Session Reuse (`resume`)
@@ -51,14 +51,14 @@ Do not treat 龙龙 as a passive, single-shot code generator. Engage 龙龙 proa
   - Capture every new `builder` thread's explicit UUID from stderr (`session id: <uuid>`) or `--json` (`thread_id`) and maintain a concise tracking note:
     ```text
     [Session Registry]
-    - feat-auth-api: id=019a... | model=gpt-6.2-sol | reasoning=high | branch=feat/auth | turns=2 | last_active=14:22 | scope=src/auth/
+    - feat-auth-api: id=019a... | model=gpt-6.3-astra | reasoning=medium | branch=feat/auth | turns=2 | last_active=14:22 | scope=src/auth/
     ```
   - Always pass `-Resume <session_id>` / `--resume <session_id>`. Only fall back to `last` when strictly **one** builder session exists in `WorkDir` and **zero** intervening `auditor`/`review`/other Codex runs have executed (otherwise `--last` silently resumes the intervening auditor/review thread!).
 - **Cache-Preservation Actions** (pin the **exact original** `-Model` and `-Reasoning` from your Session Registry for deterministic cross-version cache hits; send **delta-only** prompts without re-pasting unchanged specs):
   - **Windows (PowerShell 7+)**: `pwsh -NoProfile -File <skillDir>/scripts/dispatch-codex.ps1 -Role builder -Resume <session_id> -Model <orig_model> -Reasoning <orig_reasoning> -PromptFile <external-followup.txt> -WorkDir <repo> [-Image <external-shot.png>]`
   - **Windows (PowerShell 5.1)**: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <skillDir>/scripts/dispatch-codex.ps1 -Role builder -Resume <session_id> -Model <orig_model> -Reasoning <orig_reasoning> -PromptFile <external-followup.txt> -WorkDir <repo>`
   - **Linux / macOS (Bash 3.2+)**: `bash <skillDir>/scripts/dispatch-codex.sh --role builder --resume <session_id> --model <orig_model> --reasoning <orig_reasoning> --prompt <external-followup.txt> --workdir <repo> [--image <external-shot.png>]`
-- **Fallback behavior**: If `-Model` / `-Reasoning` are omitted on manual `resume` invocations, `dispatch-codex.*` omits `-m` / `-c` (ignoring `AGY_CODEX_*` env fallbacks) rather than silently forcing `gpt-6.2-sol` + `high`. However, pinning the original values from the Session Registry is preferred because older Codex CLI versions reload `~/.codex/config.toml` when those flags are omitted.
+- **Fallback behavior**: If `-Model` / `-Reasoning` are omitted on manual `resume` invocations, `dispatch-codex.*` omits `-m` / `-c` (ignoring `AGY_CODEX_*` env fallbacks) rather than silently forcing `gpt-6.3-astra` + `medium`. However, pinning the original values from the Session Registry is preferred because older Codex CLI versions reload `~/.codex/config.toml` when those flags are omitted.
 
 ### Pattern 4 — Proactive Closing Cross-Check (`review`)
 - **When**: Immediately after a builder batch commits, or after 哈吉米 makes direct UI/doc edits.
